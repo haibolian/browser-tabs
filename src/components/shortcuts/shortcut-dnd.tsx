@@ -141,10 +141,12 @@ export function ShortcutDnd({
           const item =
             sourceData.current.item ?? (active.data.current as ShortcutDragData | undefined)?.item
           const drop = (over?.data.current as TargetDragData | undefined)?.drop
-          if (item?.kind === 'shortcut' && drop) {
+          if (!workspace.settings.layoutLocked && item?.kind === 'shortcut' && drop) {
             const target =
               drop.kind === 'shortcut' && ready.current !== drop.itemId ? drop.fallback : drop
-            update((state) => dropShortcut(state, item.id, target))
+            update((state) =>
+              state.settings.layoutLocked ? state : dropShortcut(state, item.id, target),
+            )
           }
           finish()
         }}

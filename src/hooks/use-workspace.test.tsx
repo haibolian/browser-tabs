@@ -45,6 +45,7 @@ it('连续修改只写最新快照，保存后移除离开保护', async () => {
     undefined,
     expect.objectContaining({ revision: 1 }),
     undefined,
+    [],
   )
   expect(result.current.saving).toBe(false)
   const leave = new Event('beforeunload', { cancelable: true })
@@ -89,6 +90,7 @@ it('读取已有工作区和切换登录状态不触发保存，编辑后才排�
     cloudUploadTarget(connection),
     { workspace: saved, revision: 1 },
     undefined,
+    [],
   )
 })
 
@@ -116,6 +118,7 @@ it('尚未保存时离开会立即提交最新修改，失败后可重试', asyn
     undefined,
     expect.objectContaining({ revision: 1 }),
     undefined,
+    [],
   )
 })
 
@@ -173,4 +176,58 @@ it('并发合并尚未完成时继续输入，下一次提交保留合并结果�
   expect(result.current.workspace).toEqual({ ...merged, notes: [] })
   expect(result.current.saving).toBe(false)
   expect(saveWorkspace).toHaveBeenCalledTimes(2)
+})
+
+it('撤销与重做仅响应桌面快捷键，合并写入保留每次重要操作前的快照', async () => {
+  const { result } = renderHook(() => useWorkspace(null))
+  await waitFor(() => expect(result.current.workspace).not.toBeNull())
+  vi.useFakeTimers()
+  act(() =>
+    result.current.setWorkspace(
+      (state) => ({
+        ...state!,
+        gridLayouts: { desktop: { '5x2': { github: { column: 0, row: 0 } } } },
+      }),
+      '整理桌面',
+    ),
+  )
+  act(() =>
+    result.current.setWorkspace((state) => ({ ...state!, gridLayouts: {} }), '清除其他布局'),
+  )
+  const input = document.createElement('input')
+  document.body.append(input)
+  const key = (target: EventTarget, shiftKey = false) =>
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key: 'z',
+        ctrlKey: true,
+        shiftKey,
+      }),
+    )
+  act(() => {
+    key(input)
+  })
+  expect(result.current.workspace!.gridLayouts).toEqual({})
+  input.remove()
+  act(() => {
+    key(window)
+  })
+  expect(result.current.workspace!.gridLayouts.desktop['5x2']).toBeTruthy()
+  act(() => {
+    key(window, true)
+  })
+  expect(result.current.workspace!.gridLayouts).toEqual({})
+  await act(async () => {
+    await result.current.flushWorkspace()
+  })
+  const checkpoints = vi.mocked(saveWorkspace).mock.calls[0][4]!
+  expect(checkpoints.map((entry) => entry.reason)).toEqual([
+    '整理桌面',
+    '清除其他布局',
+    '清除其他布局',
+  ])
+  expect(checkpoints[0].workspace.gridLayouts).toEqual({})
+  expect(checkpoints[1].workspace.gridLayouts.desktop['5x2'].github).toEqual({ row: 0, column: 0 })
 })

@@ -32,6 +32,14 @@ import { PresetIconPicker } from './preset-icon-picker'
 
 type IconChoice = 'current' | Shortcut['iconSource']
 
+function domainName(input: string) {
+  try {
+    return new URL(normalizeUrl(input)).hostname.replace(/^www\./i, '')
+  } catch {
+    return ''
+  }
+}
+
 function IconOption({
   label,
   selected,
@@ -66,23 +74,25 @@ function IconOption({
 
 export function ShortcutEditor({
   item,
+  initialUrl = '',
   initialParentId,
   workspace,
   update,
   onClose,
 }: {
   item: Shortcut | null
+  initialUrl?: string
   initialParentId: string | null
   workspace: Workspace
   update: UpdateWorkspace
   onClose: () => void
 }) {
-  const [title, setTitle] = useState(item?.title ?? '')
-  const [url, setUrl] = useState(item?.url ?? '')
+  const [title, setTitle] = useState(item?.title ?? domainName(initialUrl))
+  const [url, setUrl] = useState(item?.url ?? initialUrl)
   const [icon, setIcon] = useState<Shortcut['icon']>(item?.icon ?? 'globe')
   const [color, setColor] = useState(item?.color ?? colors[0])
   const [background, setBackground] = useState(item?.iconBackground ?? '#1681ff')
-  const [text, setText] = useState(item?.iconText || initialIconText(item?.title ?? '') || 'A')
+  const [text, setText] = useState(item?.iconText || initialIconText(title) || 'A')
   const [textColor, setTextColor] = useState(item?.iconTextColor ?? '#ffffff')
   const [favicon, setFavicon] = useState(item?.favicon ?? null)
   const [uploadedIcon, setUploadedIcon] = useState(item?.uploadedIcon ?? null)
@@ -95,19 +105,24 @@ export function ShortcutEditor({
   const [uploadError, setUploadError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [failedImage, setFailedImage] = useState<string | null>(null)
-  function imageStatus(url: string, loaded: boolean) {
-    setFailedImage((failed) => (!loaded ? url : failed === url ? null : failed))
-  }
   const [imageRevision, setImageRevision] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const manualTitle = useRef(!!item)
   const manualIcon = useRef(!!item && item.iconSource !== 'site')
   const manualText = useRef(!!item?.iconText)
   const manualBackground = useRef(false)
+  function imageStatus(url: string, loaded: boolean) {
+    setFailedImage((failed) => (!loaded ? url : failed === url ? null : failed))
+    if (!loaded && !item && !manualIcon.current && url === favicon) {
+      setChoice('text')
+      if (!manualBackground.current) setBackground('#1681ff')
+    }
+  }
   const onMetadata = useCallback(
     (metadata: SiteMetadata) => {
       if (!manualTitle.current && metadata.title) setTitle(metadata.title)
-      if (!manualText.current && metadata.title) setText(initialIconText(metadata.title))
+      if (!manualText.current && !manualTitle.current && metadata.title)
+        setText(initialIconText(metadata.title))
       setFavicon(metadata.favicon)
       setImageRevision((revision) => revision + 1)
       setFailedImage(null)
@@ -191,7 +206,20 @@ export function ShortcutEditor({
         iconBackground: background,
       }
       update((state) => {
+        if (!item || new URL(item.url).href !== normalizedUrl) {
+          for (const entry of state.items) {
+            const existing = (entry.kind === 'folder' ? entry.items : [entry]).find(
+              (site) => site.id !== item?.id && new URL(site.url).href === normalizedUrl,
+            )
+            if (existing)
+              throw new Error(
+                `网址已存在：${entry.kind === 'folder' ? entry.title + ' / ' : ''}${existing.title}`,
+              )
+          }
+        }
         if (item) {
+          if (state.settings.layoutLocked && parentId !== initialParentId)
+            throw new Error('请先解锁布局')
           const current = findShortcut(state.items, item.id)
           const parent = state.items.find(
             (entry) => entry.kind === 'folder' && entry.items.some((child) => child.id === item.id),
@@ -214,252 +242,258 @@ export function ShortcutEditor({
         if (!open) onClose()
       }}
     >
-      <DialogContent
-        className="icon-editor max-w-[740px] overflow-y-auto"
-        aria-describedby={undefined}
-      >
-        <DialogHeader className="mb-4">
+      <DialogContent className="icon-editor max-w-[740px] max-sm:p-4" aria-describedby={undefined}>
+        <DialogHeader className="mb-4 shrink-0">
           <DialogTitle>{item ? '编辑图标' : '添加网站'}</DialogTitle>
         </DialogHeader>
         <form
-          className="space-y-3"
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault()
             save()
           }}
         >
-          <div className="icon-editor-section space-y-3">
-            <label className="form-label">
-              网站地址
-              <span className="flex gap-2">
+          <div className="-mx-2 min-h-0 space-y-3 overflow-y-auto overscroll-contain px-2 pb-2">
+            <div className="icon-editor-section space-y-3">
+              <label className="form-label">
+                网站地址
+                <span className="flex gap-2">
+                  <Input
+                    aria-label="网站地址"
+                    autoFocus
+                    value={url}
+                    inputMode="url"
+                    className="min-w-0 flex-1"
+                    onChange={(event) => {
+                      setUrl(event.target.value)
+                      setFavicon(null)
+                      setError('')
+                      const fallback = domainName(event.target.value)
+                      if (!manualTitle.current) {
+                        setTitle(fallback)
+                        if (!manualText.current) setText(initialIconText(fallback) || 'A')
+                      }
+                      if (!item && !manualIcon.current) {
+                        setChoice('text')
+                        if (!manualBackground.current) setBackground('#1681ff')
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!url.trim() || siteDetails.status === 'loading'}
+                    onClick={() => void siteDetails.read(true, true)}
+                  >
+                    {siteDetails.status === 'loading' && (
+                      <Loader2 size={14} className="animate-spin" />
+                    )}
+                    {siteDetails.status === 'permission' ? '允许读取' : '获取图标'}
+                  </Button>
+                </span>
+              </label>
+              <label className="form-label">
+                网站名称
                 <Input
-                  aria-label="网站地址"
-                  autoFocus
-                  value={url}
-                  inputMode="url"
-                  className="min-w-0 flex-1"
+                  value={title}
                   onChange={(event) => {
-                    setUrl(event.target.value)
-                    setFavicon(null)
-                    if (!manualTitle.current) setTitle('')
-                  }}
-                  onBlur={() => {
-                    if (!item || item.url !== url) void siteDetails.read(true)
+                    manualTitle.current = !!event.target.value
+                    setTitle(event.target.value)
+                    if (!manualText.current) setText(initialIconText(event.target.value))
                   }}
                 />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!url.trim() || siteDetails.status === 'loading'}
-                  onClick={() => void siteDetails.read(true, true)}
-                >
-                  {siteDetails.status === 'loading' && (
-                    <Loader2 size={14} className="animate-spin" />
+              </label>
+              {siteDetails.message && (
+                <p
+                  role={siteDetails.status === 'error' ? 'alert' : 'status'}
+                  className={cn(
+                    'flex items-start gap-2 text-[11px] leading-5 text-muted-foreground',
+                    siteDetails.status === 'error' && 'text-destructive',
                   )}
-                  {siteDetails.status === 'permission' ? '允许读取' : '获取图标'}
-                </Button>
-              </span>
-            </label>
-            <label className="form-label">
-              网站名称
-              <Input
-                value={title}
+                >
+                  <Globe2 size={13} className="mt-0.5 shrink-0" />
+                  {siteDetails.message}
+                </p>
+              )}
+            </div>
+            <div className="icon-editor-section space-y-3">
+              <div className="flex flex-wrap items-start gap-3" role="group" aria-label="图标来源">
+                {originalImage && item && (
+                  <IconOption
+                    label="当前图标"
+                    selected={choice === 'current'}
+                    onSelect={() => select('current')}
+                  >
+                    <SiteIcon
+                      imageKey={favicon === originalImage ? imageRevision : 0}
+                      site={{ ...item, iconBackground: background }}
+                      onImageStatus={imageStatus}
+                    />
+                  </IconOption>
+                )}
+                {favicon && favicon !== originalImage && (
+                  <IconOption
+                    label="网站图标"
+                    selected={choice === 'site'}
+                    onSelect={() => select('site')}
+                  >
+                    <SiteIcon
+                      imageKey={imageRevision}
+                      site={{ ...preview, iconSource: 'site', favicon }}
+                      onImageStatus={imageStatus}
+                    />
+                  </IconOption>
+                )}
+                <IconOption
+                  label="文字图标"
+                  selected={choice === 'text'}
+                  onSelect={() => select('text')}
+                >
+                  <SiteIcon
+                    site={{
+                      ...preview,
+                      iconSource: 'text',
+                      iconBackground:
+                        choice !== 'text' && ['transparent', '#ffffff'].includes(background)
+                          ? '#1681ff'
+                          : background,
+                    }}
+                  />
+                </IconOption>
+                <IconOption
+                  label={uploading ? '读取图片中' : '上传图片'}
+                  selected={choice === 'upload'}
+                  onSelect={() => (uploadedIcon ? select('upload') : fileRef.current?.click())}
+                >
+                  {uploading ? (
+                    <Loader2 className="animate-spin text-muted-foreground" />
+                  ) : uploadedIcon ? (
+                    <SiteIcon site={{ ...preview, iconSource: 'upload', uploadedIcon }} />
+                  ) : (
+                    <Plus size={24} strokeWidth={1.5} className="text-muted-foreground" />
+                  )}
+                </IconOption>
+                <IconOption
+                  label="系统预设"
+                  selected={choice === 'preset'}
+                  onSelect={() => select('preset')}
+                >
+                  <SiteIcon site={{ icon, color, iconSource: 'preset' }} />
+                </IconOption>
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*,.svg,.ico"
+                className="hidden"
+                aria-label="上传图标图片"
                 onChange={(event) => {
-                  manualTitle.current = !!event.target.value
-                  setTitle(event.target.value)
-                  if (!manualText.current) setText(initialIconText(event.target.value))
+                  const file = event.target.files?.[0]
+                  if (file) void upload(file)
+                  event.target.value = ''
                 }}
               />
-            </label>
-            {siteDetails.message && (
-              <p
-                role={siteDetails.status === 'error' ? 'alert' : 'status'}
+              {uploadedIcon && choice === 'upload' && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-4"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  更换图片
+                </button>
+              )}
+              {uploadError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {uploadError}
+                </p>
+              )}
+              <label
                 className={cn(
-                  'flex items-start gap-2 text-[11px] leading-5 text-muted-foreground',
-                  siteDetails.status === 'error' && 'text-destructive',
+                  'flex items-center gap-4 text-xs text-muted-foreground',
+                  choice !== 'text' && 'opacity-45',
                 )}
               >
-                <Globe2 size={13} className="mt-0.5 shrink-0" />
-                {siteDetails.message}
-              </p>
-            )}
-          </div>
-          <div className="icon-editor-section space-y-3">
-            <div className="flex flex-wrap items-start gap-3" role="group" aria-label="图标来源">
-              {originalImage && item && (
-                <IconOption
-                  label="当前图标"
-                  selected={choice === 'current'}
-                  onSelect={() => select('current')}
-                >
-                  <SiteIcon
-                    imageKey={favicon === originalImage ? imageRevision : 0}
-                    site={{ ...item, iconBackground: background }}
-                    onImageStatus={imageStatus}
+                <span className="shrink-0">图标文字</span>
+                <span className="relative block w-[220px] max-w-full">
+                  <Type
+                    size={14}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
                   />
-                </IconOption>
-              )}
-              {favicon && favicon !== originalImage && (
-                <IconOption
-                  label="网站图标"
-                  selected={choice === 'site'}
-                  onSelect={() => select('site')}
-                >
-                  <SiteIcon
-                    imageKey={imageRevision}
-                    site={{ ...preview, iconSource: 'site', favicon }}
-                    onImageStatus={imageStatus}
+                  <Input
+                    value={text}
+                    disabled={choice !== 'text'}
+                    className="pl-9"
+                    onChange={(event) => {
+                      manualText.current = true
+                      setText(event.target.value)
+                    }}
                   />
-                </IconOption>
+                </span>
+              </label>
+              {choice === 'preset' && (
+                <PresetIconPicker value={icon} color={color} onChange={setIcon} />
               )}
-              <IconOption
-                label="文字图标"
-                selected={choice === 'text'}
-                onSelect={() => select('text')}
-              >
-                <SiteIcon
-                  site={{
-                    ...preview,
-                    iconSource: 'text',
-                    iconBackground:
-                      choice !== 'text' && ['transparent', '#ffffff'].includes(background)
-                        ? '#1681ff'
-                        : background,
-                  }}
-                />
-              </IconOption>
-              <IconOption
-                label={uploading ? '读取图片中' : '上传图片'}
-                selected={choice === 'upload'}
-                onSelect={() => (uploadedIcon ? select('upload') : fileRef.current?.click())}
-              >
-                {uploading ? (
-                  <Loader2 className="animate-spin text-muted-foreground" />
-                ) : uploadedIcon ? (
-                  <SiteIcon site={{ ...preview, iconSource: 'upload', uploadedIcon }} />
-                ) : (
-                  <Plus size={24} strokeWidth={1.5} className="text-muted-foreground" />
-                )}
-              </IconOption>
-              <IconOption
-                label="系统预设"
-                selected={choice === 'preset'}
-                onSelect={() => select('preset')}
-              >
-                <SiteIcon site={{ icon, color, iconSource: 'preset' }} />
-              </IconOption>
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*,.svg,.ico"
-              className="hidden"
-              aria-label="上传图标图片"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void upload(file)
-                event.target.value = ''
-              }}
-            />
-            {uploadedIcon && choice === 'upload' && (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground underline underline-offset-4"
-                onClick={() => fileRef.current?.click()}
-              >
-                更换图片
-              </button>
-            )}
-            {uploadError && (
-              <p role="alert" className="text-xs text-destructive">
-                {uploadError}
-              </p>
-            )}
-            <label
-              className={cn(
-                'flex items-center gap-4 text-xs text-muted-foreground',
-                choice !== 'text' && 'opacity-45',
+              {choice === 'text' && (
+                <fieldset>
+                  <legend className="mb-3 text-xs text-muted-foreground">文本颜色</legend>
+                  <IconColorPicker
+                    value={textColor}
+                    label="文本颜色"
+                    onChange={(value) => setTextColor(value!)}
+                  />
+                </fieldset>
               )}
-            >
-              <span className="shrink-0">图标文字</span>
-              <span className="relative block w-[220px] max-w-full">
-                <Type
-                  size={14}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                />
-                <Input
-                  value={text}
-                  disabled={choice !== 'text'}
-                  className="pl-9"
-                  onChange={(event) => {
-                    manualText.current = true
-                    setText(event.target.value)
-                  }}
-                />
-              </span>
-            </label>
-            {choice === 'preset' && (
-              <PresetIconPicker value={icon} color={color} onChange={setIcon} />
-            )}
-            {choice === 'text' && (
               <fieldset>
-                <legend className="mb-3 text-xs text-muted-foreground">文本颜色</legend>
+                <legend className="mb-3 text-xs text-muted-foreground">
+                  {choice === 'preset' ? '系统图标颜色' : '图标背景色'}
+                </legend>
                 <IconColorPicker
-                  value={textColor}
-                  label="文本颜色"
-                  onChange={(value) => setTextColor(value!)}
+                  value={choice === 'preset' ? color : background}
+                  transparent={choice !== 'preset'}
+                  label={choice === 'preset' ? '系统图标颜色' : '图标背景色'}
+                  onChange={(value) => {
+                    if (choice === 'preset') setColor(value!)
+                    else {
+                      manualBackground.current = true
+                      setBackground(value!)
+                    }
+                  }}
                 />
               </fieldset>
-            )}
-            <fieldset>
-              <legend className="mb-3 text-xs text-muted-foreground">
-                {choice === 'preset' ? '系统图标颜色' : '图标背景色'}
-              </legend>
-              <IconColorPicker
-                value={choice === 'preset' ? color : background}
-                transparent={choice !== 'preset'}
-                label={choice === 'preset' ? '系统图标颜色' : '图标背景色'}
-                onChange={(value) => {
-                  if (choice === 'preset') setColor(value!)
-                  else {
-                    manualBackground.current = true
-                    setBackground(value!)
-                  }
-                }}
-              />
-            </fieldset>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-            <label htmlFor={locationId} className="shrink-0">
-              放置位置
-            </label>
-            <Select
-              name="parentId"
-              value={parentId === null ? 'desktop' : `folder:${parentId}`}
-              onValueChange={(value) => setParentId(value === 'desktop' ? null : value.slice(7))}
-            >
-              <SelectTrigger id={locationId} className="w-[220px] max-w-full">
-                <FolderClosed size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectItem value="desktop">桌面</SelectItem>
-                {workspace.items
-                  .filter((entry) => entry.kind === 'folder')
-                  .map((entry) => (
-                    <SelectItem key={entry.id} value={`folder:${entry.id}`}>
-                      {entry.title}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
+            </div>
+            <div className="flex items-center gap-4 text-xs text-muted-foreground">
+              <label htmlFor={locationId} className="shrink-0">
+                放置位置
+              </label>
+              <Select
+                name="parentId"
+                disabled={!!item && workspace.settings.layoutLocked}
+                value={parentId === null ? 'desktop' : `folder:${parentId}`}
+                onValueChange={(value) => setParentId(value === 'desktop' ? null : value.slice(7))}
+              >
+                <SelectTrigger id={locationId} className="w-[220px] max-w-full">
+                  <FolderClosed size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value="desktop">桌面</SelectItem>
+                  {workspace.items
+                    .filter((entry) => entry.kind === 'folder')
+                    .map((entry) => (
+                      <SelectItem key={entry.id} value={`folder:${entry.id}`}>
+                        {entry.title}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           {error && (
             <p role="alert" className="text-xs text-destructive">
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex shrink-0 justify-end gap-2 pt-3">
             <Button type="button" variant="ghost" onClick={onClose}>
               取消
             </Button>

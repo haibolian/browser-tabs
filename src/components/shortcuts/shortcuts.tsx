@@ -16,6 +16,8 @@ import {
 } from '@/lib/workspace'
 import { folderAppearanceStyle, gridSpacing } from '@/lib/icon-appearance'
 import { restoreItem } from '@/lib/workspace-layouts'
+import { placeNewItem, type DesktopPoint, type PlacementControls } from '@/lib/desktop-placement'
+import { sameWorkspaceValue } from '@/lib/workspace-merge'
 import type { DesktopLayoutAction, GridPositions } from '@/lib/desktop-layout'
 import { IconGrid, type DesktopWidget, type ReadDesktopLayout } from './icon-grid'
 import { ShortcutEditor } from './shortcut-editor'
@@ -24,14 +26,20 @@ import { ShortcutDnd } from './shortcut-dnd'
 import { FolderDialogContent } from './folder-dialog'
 
 export type ShortcutCommands = {
-  addShortcut: () => void
-  newFolder: () => void
+  addShortcut: (point?: DesktopPoint, url?: string) => void
+  newFolder: (point?: DesktopPoint) => void
   arrange: (action: DesktopLayoutAction) => void
 }
 
 type EditorState =
-  | { kind: 'shortcut'; item: Shortcut | null; parentId: string | null }
-  | { kind: 'folder'; item: Folder | null }
+  | {
+      kind: 'shortcut'
+      item: Shortcut | null
+      parentId: string | null
+      point?: DesktopPoint
+      url?: string
+    }
+  | { kind: 'folder'; item: Folder | null; point?: DesktopPoint }
   | null
 
 export function Shortcuts({
@@ -46,6 +54,8 @@ export function Shortcuts({
   commandsRef: RefObject<ShortcutCommands | null>
 }) {
   const arrangeRef = useRef<ReadDesktopLayout | null>(null)
+  const placementRef = useRef<PlacementControls | null>(null)
+  const locked = workspace.settings.layoutLocked
   const { size, maxWidth } = workspace.settings.icons
   const { rowStep, labelHeight } = gridSpacing(workspace.settings.icons)
   // 组件至少占两行，另留出名称、视口内边距和分页栏。
@@ -57,9 +67,11 @@ export function Shortcuts({
   useImperativeHandle(
     commandsRef,
     () => ({
-      addShortcut: () => setEditor({ kind: 'shortcut', item: null, parentId: null }),
-      newFolder: () => setEditor({ kind: 'folder', item: null }),
+      addShortcut: (point, url) =>
+        setEditor({ kind: 'shortcut', item: null, parentId: null, point, url }),
+      newFolder: (point) => setEditor({ kind: 'folder', item: null, point }),
       arrange: (action) => {
+        if (locked) return
         const layout = arrangeRef.current?.(action)
         if (!layout) return
         const previous = workspace.gridLayouts.desktop
@@ -67,29 +79,38 @@ export function Shortcuts({
           ...(action === 'compact' ? previous : {}),
           [layout.key]: layout.positions,
         }
-        update((state) => ({ ...state, gridLayouts: { ...state.gridLayouts, desktop } }))
+        if (sameWorkspaceValue(previous, desktop)) return
+        update(
+          (state) => ({ ...state, gridLayouts: { ...state.gridLayouts, desktop } }),
+          action === 'compact' ? '整理桌面' : '清除其他布局',
+        )
         toast(action === 'compact' ? '桌面已整理' : '已清除其他尺寸的桌面布局', {
           action: {
             label: '撤销',
             onClick: () =>
               update((state) => {
-                if (state.gridLayouts.desktop !== desktop) return state
+                if (
+                  state.settings.layoutLocked ||
+                  !sameWorkspaceValue(state.gridLayouts.desktop, desktop)
+                )
+                  return state
                 const gridLayouts = { ...state.gridLayouts }
                 if (previous) gridLayouts.desktop = previous
                 else delete gridLayouts.desktop
                 return { ...state, gridLayouts }
-              }),
+              }, '撤销操作'),
           },
         })
       },
     }),
-    [update, workspace.gridLayouts.desktop],
+    [update, workspace.gridLayouts.desktop, locked],
   )
   const folder = workspace.items.find(
     (item): item is Folder => item.id === folderId && item.kind === 'folder',
   )
 
   function move(id: string, target: string | null) {
+    if (locked) return
     update((state) => ({ ...state, items: moveShortcut(state.items, id, target) }))
     toast(target ? '已收进分组' : '已移回桌面')
   }
@@ -104,7 +125,10 @@ export function Shortcuts({
     )
   }
   function remove(item: DesktopItem) {
-    update((state) => ({ ...state, items: removeShortcut(state.items, item.id) }))
+    update(
+      (state) => ({ ...state, items: removeShortcut(state.items, item.id) }),
+      item.kind === 'folder' && item.items.length ? '删除分组' : undefined,
+    )
     toast(
       item.kind === 'folder'
         ? `「${item.title}」及其中 ${item.items.length} 个网站已删除`
@@ -112,18 +136,20 @@ export function Shortcuts({
       {
         action: {
           label: '撤销',
-          onClick: () => update((state) => restoreItem(state, workspace, item)),
+          onClick: () => update((state) => restoreItem(state, workspace, item), '撤销操作'),
         },
       },
     )
   }
   function ungroup(id: string) {
+    if (locked) return
     update((state) => ({ ...state, items: ungroupFolder(state.items, id) }))
     setFolderOpen(false)
     toast('分组已解散，网站已移回桌面')
   }
   const handlers = {
     workspace,
+    locked,
     onMove: move,
     onEdit: edit,
     onDelete: remove,
@@ -132,6 +158,20 @@ export function Shortcuts({
       setFolderId(id)
       setFolderOpen(true)
     },
+  }
+
+  const updateEditor: UpdateWorkspace = (change) => {
+    const controls = placementRef.current
+    const target = !editor?.item && controls?.target(editor?.point)
+    let reveal: number | undefined
+    update((state) => {
+      const next = change(state)
+      if (!target) return next
+      const result = placeNewItem(state, next, target)
+      reveal = result?.page
+      return result?.workspace ?? next
+    })
+    if (reveal !== undefined) controls?.reveal(reveal)
   }
 
   function saveLayout(gridId: string, key: string, positions: GridPositions) {
@@ -187,6 +227,7 @@ export function Shortcuts({
           items={workspace.items}
           widgets={widgets}
           arrangeRef={arrangeRef}
+          placementRef={placementRef}
           onPositionsChange={(key, positions) => saveLayout('desktop', key, positions)}
           onWidgetSizeChange={(key, size, layoutKey, positions) =>
             update((state) => ({
@@ -251,9 +292,10 @@ export function Shortcuts({
             key={editor.item?.id ?? `new-${editor.parentId}`}
             item={editor.item}
             initialParentId={editor.parentId}
+            initialUrl={editor.url}
             workspace={workspace}
             onClose={() => setEditor(null)}
-            update={update}
+            update={updateEditor}
           />
         )}
         {editor?.kind === 'folder' && (
@@ -261,7 +303,7 @@ export function Shortcuts({
             key={editor.item?.id ?? 'new-folder'}
             item={editor.item}
             onClose={() => setEditor(null)}
-            update={update}
+            update={updateEditor}
           />
         )}
       </motion.section>

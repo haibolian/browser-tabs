@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -21,7 +21,16 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { WallpaperPanel } from '@/components/wallpaper-panel'
-import { exportWorkspace, importWorkspace, loadImage, saveImage } from '@/lib/storage'
+import {
+  exportWorkspace,
+  importWorkspace,
+  loadImage,
+  saveImage,
+  listSnapshots,
+  loadSnapshot,
+  subscribeWorkspace,
+  type SnapshotSummary,
+} from '@/lib/storage'
 import type { Settings, Workspace, UpdateWorkspace } from '@/lib/workspace'
 import type { DesktopLayoutAction } from '@/lib/desktop-layout'
 import { sameWorkspaceValue } from '@/lib/workspace-merge'
@@ -32,6 +41,55 @@ import { CloudBackupPanel } from '@/components/cloud-backup-panel'
 import type { CloudConnection } from '@/lib/cloud-api'
 import type { CloudUpload } from '@/hooks/use-cloud-upload'
 import { PushSettings } from '@/components/push-settings'
+
+function LocalSnapshots({ onRestore }: { onRestore: (backup: ImportedBackup) => void }) {
+  const [entries, setEntries] = useState<SnapshotSummary[]>([])
+  useEffect(() => {
+    let active = true
+    const refresh = async () => {
+      try {
+        const saved = await listSnapshots()
+        if (active) setEntries(saved)
+      } catch {
+        if (active) toast.error('读取历史版本失败')
+      }
+    }
+    const unsubscribe = subscribeWorkspace(refresh)
+    void refresh()
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+  if (!entries.length) return null
+  return (
+    <details className="mt-4 text-xs">
+      <summary className="cursor-pointer py-2 font-medium">历史版本</summary>
+      <ul className="max-h-56 overflow-y-auto">
+        {entries.map(({ id, reason, time }) => (
+          <li key={id} className="flex flex-wrap items-center gap-2 border-b border-border/60 py-2">
+            <span>{reason}前</span>
+            <time className="text-muted-foreground">{new Date(time).toLocaleString()}</time>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto"
+              onClick={async () => {
+                try {
+                  onRestore(await loadSnapshot(id))
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : '读取历史版本失败')
+                }
+              }}
+            >
+              恢复
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
 
 export function SettingsDialog({
   open,
@@ -58,7 +116,9 @@ export function SettingsDialog({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
-  const [pendingImport, setPendingImport] = useState<ImportedBackup | null>(null)
+  const [pendingImport, setPendingImport] = useState<
+    (ImportedBackup & { origin?: 'cloud' | 'history' }) | null
+  >(null)
   function arrange(action: DesktopLayoutAction) {
     onArrangeDesktop(action)
     onOpenChange(false)
@@ -103,14 +163,21 @@ export function SettingsDialog({
       const previousImage = previousId ? await loadImage(previousId).catch(() => null) : null
       if (pendingImport.image)
         await saveImage(pendingImport.workspace.settings.imageId!, pendingImport.image)
-      update((current) => {
-        if (!sameWorkspaceValue(current, previous))
-          throw new Error('桌面内容已变化，请重新确认导入')
-        return pendingImport.workspace
-      })
+      update(
+        (current) => {
+          if (!sameWorkspaceValue(current, previous))
+            throw new Error('桌面内容已变化，请重新确认导入')
+          return pendingImport.workspace
+        },
+        pendingImport.origin === 'history'
+          ? '恢复历史版本'
+          : pendingImport.origin === 'cloud'
+            ? '恢复云端备份'
+            : '导入备份',
+      )
       setPendingImport(null)
       onOpenChange(false)
-      toast('备份已导入', {
+      toast(pendingImport.origin ? '已恢复' : '备份已导入', {
         duration: 8000,
         action: {
           label: '撤销',
@@ -121,7 +188,7 @@ export function SettingsDialog({
                 if (!sameWorkspaceValue(current, pendingImport.workspace))
                   throw new Error('导入后桌面已修改，无法撤销')
                 return previous
-              })
+              }, '撤销导入')
             } catch (error) {
               toast.error(error instanceof Error ? error.message : '无法撤销导入')
             }
@@ -197,11 +264,21 @@ export function SettingsDialog({
                   <span className="text-[13px]">桌面布局</span>
                   <div className="flex gap-2">
                     {Object.keys(workspace.gridLayouts.desktop ?? {}).length > 1 && (
-                      <Button variant="outline" size="sm" onClick={() => arrange('keep-current')}>
+                      <Button
+                        disabled={workspace.settings.layoutLocked}
+                        variant="outline"
+                        size="sm"
+                        onClick={() => arrange('keep-current')}
+                      >
                         仅保留当前布局
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" onClick={() => arrange('compact')}>
+                    <Button
+                      disabled={workspace.settings.layoutLocked}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => arrange('compact')}
+                    >
                       整理桌面图标
                     </Button>
                   </div>
@@ -298,8 +375,11 @@ export function SettingsDialog({
                     event.target.value = ''
                   }}
                 />
+                <LocalSnapshots
+                  onRestore={(backup) => setPendingImport({ ...backup, origin: 'history' })}
+                />
                 <CloudBackupPanel
-                  onRestore={setPendingImport}
+                  onRestore={(backup) => setPendingImport({ ...backup, origin: 'cloud' })}
                   connection={cloudConnection}
                   connectionError={connectionError}
                   cloudUpload={cloudUpload}
@@ -324,7 +404,11 @@ export function SettingsDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {pendingImport?.source === 'infinity' ? '导入 Infinity 备份？' : '导入这份备份？'}
+              {pendingImport?.origin === 'history'
+                ? '恢复此历史版本？'
+                : pendingImport?.source === 'infinity'
+                  ? '导入 Infinity 备份？'
+                  : '导入这份备份？'}
             </DialogTitle>
             <DialogDescription>将替换当前桌面内容，可撤销。</DialogDescription>
           </DialogHeader>
@@ -350,7 +434,7 @@ export function SettingsDialog({
               取消
             </Button>
             <Button disabled={busy} onClick={() => void confirmImport()}>
-              导入并替换
+              {pendingImport?.origin ? '恢复并替换' : '导入并替换'}
             </Button>
           </div>
         </DialogContent>

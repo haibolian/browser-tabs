@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { motion } from 'motion/react'
 import {
   ArrowDownLeft,
@@ -25,16 +25,19 @@ import { createId, type Todo, type Workspace, type UpdateWorkspace } from '@/lib
 import { cn } from '@/lib/utils'
 import { WidgetCard, WidgetHeader } from './widget-card'
 
+type TodoDraft = { text: string; setText: (value: string) => void }
+
 function TodoList({
   todos,
+  draft: { text: draft, setText: setDraft },
   update,
   expanded = false,
 }: {
   todos: Todo[]
+  draft: TodoDraft
   update: UpdateWorkspace
   expanded?: boolean
 }) {
-  const [draft, setDraft] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const remaining = todos.filter((todo) => !todo.done).length
   const done = todos.length - remaining
@@ -62,10 +65,20 @@ function TodoList({
       action: {
         label: '撤销',
         onClick: () =>
-          update((state) => ({
-            ...state,
-            todos: [...state.todos.slice(0, position), todo, ...state.todos.slice(position)],
-          })),
+          update(
+            (state) =>
+              state.todos.some((item) => item.id === todo.id)
+                ? state
+                : {
+                    ...state,
+                    todos: [
+                      ...state.todos.slice(0, position),
+                      todo,
+                      ...state.todos.slice(position),
+                    ],
+                  },
+            '撤销操作',
+          ),
       },
     })
   }
@@ -190,6 +203,7 @@ function TodoList({
 }
 
 export function TodoWidget({
+  draft,
   workspace,
   update,
   onExpand,
@@ -197,6 +211,7 @@ export function TodoWidget({
   workspace: Workspace
   update: UpdateWorkspace
   onExpand: () => void
+  draft: TodoDraft
 }) {
   const completed = workspace.todos.filter((todo) => todo.done)
   return (
@@ -226,12 +241,22 @@ export function TodoWidget({
               <DropdownMenuItem
                 disabled={!completed.length}
                 onSelect={() => {
-                  update((state) => ({ ...state, todos: state.todos.filter((todo) => !todo.done) }))
+                  update(
+                    (state) => ({ ...state, todos: state.todos.filter((todo) => !todo.done) }),
+                    '清理已完成待办',
+                  )
                   toast(`已清理 ${completed.length} 项已完成待办`, {
                     action: {
                       label: '撤销',
                       onClick: () =>
-                        update((state) => ({ ...state, todos: [...state.todos, ...completed] })),
+                        update((state) => {
+                          const todos = [...state.todos]
+                          workspace.todos.forEach((todo, index) => {
+                            if (todo.done && !todos.some((entry) => entry.id === todo.id))
+                              todos.splice(index, 0, todo)
+                          })
+                          return { ...state, todos }
+                        }, '撤销操作'),
                     },
                   })
                 }}
@@ -254,18 +279,20 @@ export function TodoWidget({
           </Tip>
         </div>
       </WidgetHeader>
-      <TodoList todos={workspace.todos} update={update} />
+      <TodoList draft={draft} todos={workspace.todos} update={update} />
     </WidgetCard>
   )
 }
 
 export function TodoDialog({
+  draft,
   open,
   onOpenChange,
   workspace,
   update,
 }: {
   open: boolean
+  draft: TodoDraft
   onOpenChange: (open: boolean) => void
   workspace: Workspace
   update: UpdateWorkspace
@@ -279,7 +306,7 @@ export function TodoDialog({
             待办清单
           </DialogTitle>
         </DialogHeader>
-        <TodoList todos={workspace.todos} update={update} expanded />
+        <TodoList draft={draft} todos={workspace.todos} update={update} expanded />
       </DialogContent>
     </Dialog>
   )

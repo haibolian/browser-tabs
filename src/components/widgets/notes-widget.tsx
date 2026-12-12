@@ -19,7 +19,7 @@ export function NotesWidget({
   onNew,
 }: {
   notes: Note[]
-  onOpen: (id: string) => void
+  onOpen: (id?: string) => void
   onNew: () => void
 }) {
   return (
@@ -29,10 +29,7 @@ export function NotesWidget({
           <StickyNote size={18} strokeWidth={1.8} />
         </span>
         <h2 className="text-xs font-medium">
-          <button
-            onClick={() => (notes.length ? onOpen(notes[0].id) : onNew())}
-            aria-label="打开随手记"
-          >
+          <button onClick={() => (notes.length ? onOpen() : onNew())} aria-label="打开随手记">
             随手记
           </button>
         </h2>
@@ -102,6 +99,8 @@ export function NotesWidget({
 }
 
 export function NotesDialog({
+  draft,
+  setDraft,
   open,
   onOpenChange,
   selectedId,
@@ -113,6 +112,8 @@ export function NotesDialog({
   saveError,
 }: {
   open: boolean
+  draft: Note | null
+  setDraft: (note: Note | null) => void
   onOpenChange: (open: boolean) => void
   selectedId: string | null
   onSelect: (id: string | null) => void
@@ -122,9 +123,16 @@ export function NotesDialog({
   saving: boolean
   saveError: string | null
 }) {
-  const selected = workspace.notes.find((note) => note.id === selectedId)
+  const selected = draft ?? workspace.notes.find((note) => note.id === selectedId)
   function changeNote(values: Partial<Pick<Note, 'title' | 'content'>>) {
     if (!selected) return
+    if (draft) {
+      const note = { ...draft, ...values, updatedAt: Date.now() }
+      if (!note.title.trim() && !note.content.trim()) return setDraft(note)
+      update((state) => ({ ...state, notes: [note, ...state.notes] }))
+      setDraft(null)
+      return
+    }
     update((state) => ({
       ...state,
       notes: state.notes.map((note) =>
@@ -134,6 +142,7 @@ export function NotesDialog({
   }
   function deleteNote() {
     if (!selected) return
+    const position = workspace.notes.findIndex((note) => note.id === selected.id)
     const next = workspace.notes.filter((note) => note.id !== selected.id)
     update((state) => ({ ...state, notes: next }))
     onSelect(next[0]?.id ?? null)
@@ -141,7 +150,20 @@ export function NotesDialog({
       action: {
         label: '撤销',
         onClick: () => {
-          update((state) => ({ ...state, notes: [...state.notes, selected] }))
+          update(
+            (state) =>
+              state.notes.some((note) => note.id === selected.id)
+                ? state
+                : {
+                    ...state,
+                    notes: [
+                      ...state.notes.slice(0, position),
+                      selected,
+                      ...state.notes.slice(position),
+                    ],
+                  },
+            '撤销操作',
+          )
           onSelect(selected.id)
         },
       },
@@ -229,30 +251,34 @@ export function NotesDialog({
                     className="task-scroll min-h-20 flex-1 resize-none bg-transparent text-[13px] leading-[2] text-foreground outline-none placeholder:text-muted-foreground"
                   />
                   <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
-                    <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                      <span
-                        className={cn(
-                          'size-1 rounded-full',
-                          saving ? 'animate-pulse bg-amber-400' : 'bg-primary/60',
-                        )}
-                      />
-                      {saveError
-                        ? '保存失败，请关闭弹窗后重试保存'
-                        : saving
-                          ? '正在保存…'
-                          : '已保存到本机'}
-                    </span>
-                    <Tip label="删除这篇备忘">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 hover:text-destructive"
-                        aria-label="删除当前备忘录"
-                        onClick={deleteNote}
-                      >
-                        <Trash2 className="!size-3.5" />
-                      </Button>
-                    </Tip>
+                    {!draft && (
+                      <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <span
+                          className={cn(
+                            'size-1 rounded-full',
+                            saving ? 'animate-pulse bg-amber-400' : 'bg-primary/60',
+                          )}
+                        />
+                        {saveError
+                          ? '保存失败，请关闭弹窗后重试保存'
+                          : saving
+                            ? '正在保存…'
+                            : '已保存到本机'}
+                      </span>
+                    )}
+                    {!draft && (
+                      <Tip label="删除这篇备忘">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 hover:text-destructive"
+                          aria-label="删除当前备忘录"
+                          onClick={deleteNote}
+                        >
+                          <Trash2 className="!size-3.5" />
+                        </Button>
+                      </Tip>
+                    )}
                   </div>
                 </motion.div>
               </AnimatePresence>

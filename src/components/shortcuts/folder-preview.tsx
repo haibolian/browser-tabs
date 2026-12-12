@@ -34,6 +34,7 @@ function PreviewShortcut({
   mini: boolean
 }) {
   const { attributes, listeners, setNodeRef } = useDraggable({
+    disabled: interaction.handlers.locked,
     id: `preview:${folderId}:${site.id}`,
     data: { item: site, folderId, surface: 'preview', mini },
   })
@@ -65,7 +66,7 @@ function PreviewShortcut({
         folders={interaction.folders}
         currentFolderId={folderId}
         openInNewTab={interaction.openInNewTab}
-        drag={{ attributes, listeners }}
+        drag={interaction.handlers.locked ? undefined : { attributes, listeners }}
         size="1x1"
         onResize={() => {}}
         appearance={appearance}

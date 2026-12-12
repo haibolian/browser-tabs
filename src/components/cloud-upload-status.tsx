@@ -5,11 +5,14 @@ import { cn } from '@/lib/utils'
 export function CloudUploadStatus({
   state,
   className,
+  compact = false,
 }: {
   state: CloudUploadState
   className?: string
+  compact?: boolean
 }) {
   if (state.phase === 'idle') return null
+  if (compact && state.phase === 'saved') return null
   const Icon =
     state.phase === 'error' ? CloudOff : state.phase === 'uploading' ? LoaderCircle : Cloud
   const label =
@@ -35,7 +38,7 @@ export function CloudUploadStatus({
         size={14}
         className={state.phase === 'uploading' ? 'shrink-0 animate-spin' : 'shrink-0'}
       />
-      <span>{label}</span>
+      <span className={compact && state.phase !== 'error' ? 'sr-only' : undefined}>{label}</span>
     </div>
   )
 }

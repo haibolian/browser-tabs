@@ -116,3 +116,30 @@ describe('桌面右键的完整操作流程', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 })
+
+it('双击、粘贴和拖入网站只在桌面空白区域触发，文本输入不被拦截', () => {
+  const onAdd = vi.fn()
+  render(
+    <DesktopMenu onAdd={onAdd} onNewFolder={() => {}} onSettings={() => {}}>
+      <div data-testid="blank">
+        <input aria-label="输入" />
+        <button>按钮</button>
+      </div>
+    </DesktopMenu>,
+  )
+  const blank = screen.getByTestId('blank')
+  const transfer = {
+    files: [],
+    getData: (type: string) => (type === 'text/plain' ? 'example.com' : ''),
+  }
+  fireEvent.doubleClick(blank, { clientX: 50, clientY: 90 })
+  fireEvent.paste(blank, { clipboardData: transfer })
+  fireEvent.drop(blank, { dataTransfer: transfer })
+  fireEvent.paste(screen.getByLabelText('输入'), { clipboardData: transfer })
+  fireEvent.doubleClick(screen.getByText('按钮'))
+  fireEvent.paste(blank, { clipboardData: { files: [], getData: () => 'javascript:alert(1)' } })
+  expect(onAdd).toHaveBeenCalledTimes(3)
+  expect(onAdd).toHaveBeenNthCalledWith(1, { x: 50, y: 90 })
+  expect(onAdd).toHaveBeenNthCalledWith(2, undefined, 'https://example.com/')
+  expect(onAdd).toHaveBeenNthCalledWith(3, expect.any(Object), 'https://example.com/')
+})

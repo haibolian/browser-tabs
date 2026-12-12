@@ -166,3 +166,33 @@ it('编辑分组内的网站可选择桌面，桌面选项与同名 ID 的分组
   fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
   expect(workspace.items.some((entry) => entry.id === item.id)).toBe(true)
 })
+
+it('快速添加时使用域名和文字图标兜底，并检测分组内的重复地址', () => {
+  let state = createWorkspace()
+  const close = vi.fn()
+  render(
+    <ShortcutEditor
+      item={null}
+      initialParentId={null}
+      initialUrl="https://react.dev/"
+      workspace={state}
+      update={(change) => {
+        state = change(state)
+      }}
+      onClose={close}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '添加网站' }))
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('开发工具 / React')
+  fireEvent.change(screen.getByLabelText('网站地址'), {
+    target: { value: 'https://www.intranet.example/hello' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '添加网站' }))
+  expect(close).toHaveBeenCalledOnce()
+  expect(state.items.at(-1)).toMatchObject({
+    title: 'intranet.example',
+    iconSource: 'text',
+    iconText: 'int',
+  })
+})

@@ -119,6 +119,7 @@ export const workspaceSchema = z
         openInNewTab: z.boolean(),
         showSeconds: z.boolean(),
         showWidgets: z.boolean(),
+        layoutLocked: z.boolean().default(false),
         reducedMotion: z.boolean(),
         icons: iconAppearanceSchema.default(() => iconAppearanceSchema.parse({})),
       })
@@ -150,7 +151,19 @@ export type DesktopItem = Shortcut | Folder
 export type Todo = Workspace['todos'][number]
 export type Note = Workspace['notes'][number]
 export type Settings = Workspace['settings']
-export type UpdateWorkspace = (updater: (workspace: Workspace) => Workspace) => void
+export type SnapshotReason =
+  | '导入备份'
+  | '恢复云端备份'
+  | '恢复历史版本'
+  | '整理桌面'
+  | '清除其他布局'
+  | '删除分组'
+  | '清理已完成待办'
+export type WorkspaceAction = SnapshotReason | '撤销导入' | '撤销操作'
+export type UpdateWorkspace = (
+  updater: (workspace: Workspace) => Workspace,
+  action?: WorkspaceAction,
+) => void
 
 export function createId() {
   return crypto.randomUUID()
@@ -233,6 +246,7 @@ export function createWorkspace(): Workspace {
       openInNewTab: true,
       showSeconds: false,
       showWidgets: true,
+      layoutLocked: false,
       reducedMotion: false,
       icons: iconAppearanceSchema.parse({}),
     },

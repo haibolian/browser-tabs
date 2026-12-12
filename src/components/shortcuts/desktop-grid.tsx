@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -9,7 +10,8 @@ import {
   type RefObject,
 } from 'react'
 import { useDndMonitor, useDraggable, useDroppable, type CollisionDetection } from '@dnd-kit/core'
-import { CSS, type Transform } from '@dnd-kit/utilities'
+import { CSS, getEventCoordinates, type Transform } from '@dnd-kit/utilities'
+import { useGridPaging } from './use-grid-paging'
 import { motion } from 'motion/react'
 import { Check, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import {
@@ -34,6 +36,7 @@ import {
   type GridPositions,
 } from '@/lib/desktop-layout'
 import type { DesktopItem, Workspace } from '@/lib/workspace'
+import type { PlacementControls } from '@/lib/desktop-placement'
 import { gridSpacing } from '@/lib/icon-appearance'
 import { SiteTile, type TileHandlers } from './site-tile'
 import { WidgetDragContext } from '@/components/widgets/widget-drag-context'
@@ -143,6 +146,7 @@ function DraggableSite({
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `grid:${folderId ?? 'desktop'}:${item.id}`,
+    disabled: workspace.settings.layoutLocked,
     data: { item, folderId: folderId ?? null },
   })
   const drop = useDroppable({
@@ -174,7 +178,8 @@ function DraggableSite({
         folders={workspace.items.filter((entry) => entry.kind === 'folder')}
         currentFolderId={folderId ?? null}
         openInNewTab={workspace.settings.openInNewTab}
-        drag={{ attributes, listeners }}
+        drag={workspace.settings.layoutLocked ? undefined : { attributes, listeners }}
+        pendingGroup={drop.isOver && item.kind === 'shortcut' && readyId !== item.id}
         isOver={drop.isOver && (item.kind === 'folder' || readyId === item.id)}
         size={folderId ? '1x1' : getIconSize(item.id, item.kind, workspace.iconSizes).id}
         onResize={onResize}
@@ -185,6 +190,7 @@ function DraggableSite({
 }
 
 function DraggableWidget({
+  locked,
   widget,
   position,
   size,
@@ -192,6 +198,7 @@ function DraggableWidget({
   onResize,
 }: {
   widget: DesktopWidget
+  locked: boolean
   position: TilePosition
   size: WidgetSize
   dragging: boolean
@@ -199,10 +206,11 @@ function DraggableWidget({
 }) {
   const { attributes, listeners, setNodeRef, isDragging, transform } = useDraggable({
     id: widget.id,
+    disabled: locked,
   })
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>
+      <ContextMenuTrigger asChild disabled={locked}>
         <div
           ref={setNodeRef}
           data-grid-id={widget.id}
@@ -210,7 +218,9 @@ function DraggableWidget({
           className="desktop-widget absolute min-h-0"
           style={draggableStyle(position, dragging, isDragging, transform)}
         >
-          <WidgetDragContext.Provider value={{ attributes, listeners, label: widget.label }}>
+          <WidgetDragContext.Provider
+            value={locked ? null : { attributes, listeners, label: widget.label }}
+          >
             <div className="h-full min-h-0">{widget.content}</div>
           </WidgetDragContext.Provider>
         </div>
@@ -261,6 +271,7 @@ export type DesktopGridProps = TileHandlers & {
   widgets?: DesktopWidget[]
   folderId?: string
   arrangeRef?: RefObject<ReadDesktopLayout | null>
+  placementRef?: RefObject<PlacementControls | null>
   onAdd: () => void
   onPositionsChange: (key: string, positions: GridPositions) => void
   onWidgetSizeChange?: (
@@ -283,6 +294,7 @@ export function DesktopGrid({
   widgets = [],
   folderId,
   arrangeRef,
+  placementRef,
   onAdd,
   onPositionsChange,
   onWidgetSizeChange,
@@ -298,10 +310,13 @@ export function DesktopGrid({
   const [target, setTarget] = useState<GridDrop | null>(null)
   const [pageIndex, setPageIndex] = useState(0)
   const [hoverPage, setHoverPage] = useState<number | null>(null)
+  const [edge, setEdge] = useState(0)
+  const startPage = useRef(0)
   const [folderAvailable, setFolderAvailable] = useState(window.innerHeight * 0.88 - 110)
   useDragClickGuard(!!dragId)
   const columnStep = appearance.size + appearance.gapX
   const { rowStep, labelHeight, gapY } = gridSpacing(appearance)
+  const viewportPaddingX = Math.max(8, appearance.gapX / 2)
   const viewportPaddingY = folderId ? 16 : 8
   const columns = metrics?.columns ?? 1
   const contentRows = Math.ceil((items.length + 1) / columns)
@@ -350,6 +365,22 @@ export function DesktopGrid({
       : layout
   const pageCount = Math.max(1, ...preview.map((entry) => Math.floor(entry.row / rows) + 1))
   const page = Math.min(pageIndex, pageCount - 1)
+  useImperativeHandle(placementRef, () => ({
+    target(point) {
+      const rect = rootRef.current?.getBoundingClientRect()
+      const column =
+        point && rect ? Math.floor((point.x - rect.left + appearance.gapX / 2) / columnStep) : 0
+      const row = point && rect ? Math.floor((point.y - rect.top + gapY / 2) / rowStep) : 0
+      return {
+        columns,
+        rows,
+        page,
+        column: Math.min(columns - 1, Math.max(0, column)),
+        row: Math.min(rows - 1, Math.max(0, row)),
+      }
+    },
+    reveal: setPageIndex,
+  }))
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current
@@ -363,17 +394,13 @@ export function DesktopGrid({
       )
     }
     const bounds = viewport.getBoundingClientRect()
-    const style = getComputedStyle(viewport)
-    measure(
-      bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-      bounds.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-    )
+    measure(bounds.width - viewportPaddingX * 2, bounds.height - viewportPaddingY * 2)
     const observer = new ResizeObserver(([{ contentRect }]) =>
       measure(contentRect.width, contentRect.height),
     )
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [appearance.size, appearance.gapX, gapY, labelHeight])
+  }, [appearance.size, appearance.gapX, gapY, labelHeight, viewportPaddingX, viewportPaddingY])
 
   useLayoutEffect(() => {
     if (!folderId || !viewportRef.current) return
@@ -402,25 +429,27 @@ export function DesktopGrid({
     }
   })
 
-  function turnPage(nextPage: number) {
-    setPageIndex(Math.max(0, Math.min(pageCount - 1, nextPage)))
-    setTarget(null)
-  }
+  const turnPage = useCallback(
+    (nextPage: number) => {
+      setPageIndex(Math.max(0, Math.min(pageCount - 1, nextPage)))
+      setTarget(null)
+    },
+    [pageCount],
+  )
+  useGridPaging({
+    grid: rootRef,
+    page,
+    pageCount,
+    folder: !!folderId,
+    dragging: !!dragId,
+    turnPage,
+  })
   useEffect(() => {
-    if (!dragId || hoverPage === null || hoverPage === page) return
-    const timer = setTimeout(() => turnPage(hoverPage), 450)
+    const next = hoverPage ?? page + edge
+    if (!dragId || next < 0 || next >= pageCount || next === page) return
+    const timer = setTimeout(() => turnPage(next), 450)
     return () => clearTimeout(timer)
-  })
-  useEffect(() => {
-    if (!dragId) return
-    const keyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'PageDown' && event.code !== 'PageUp') return
-      event.preventDefault()
-      turnPage(page + (event.code === 'PageDown' ? 1 : -1))
-    }
-    window.addEventListener('keydown', keyDown)
-    return () => window.removeEventListener('keydown', keyDown)
-  })
+  }, [dragId, hoverPage, edge, page, pageCount, turnPage])
 
   function cellId(column: number, row: number) {
     return `cell:${gridId}:${column}:${row}`
@@ -443,7 +472,7 @@ export function DesktopGrid({
     }
     if (folderId && (point.y < rect.top || point.y > rect.bottom)) return []
     const sourceItem = args.active.data.current?.item as DesktopItem | undefined
-    if (!folderId && sourceItem?.kind === 'shortcut') {
+    if (args.pointerCoordinates && !folderId && sourceItem?.kind === 'shortcut') {
       const candidate = layout.find((entry) => {
         if (Math.floor(entry.row / rows) !== page || entry.id === sourceItem.id) return false
         const item = items.find((item) => item.id === entry.id)
@@ -509,9 +538,26 @@ export function DesktopGrid({
   function reset() {
     setTarget(null)
     setHoverPage(null)
+    setEdge(0)
   }
   useDndMonitor({
-    onDragMove: ({ over }) => {
+    onDragStart: () => {
+      startPage.current = page
+    },
+    onDragMove: ({ over, activatorEvent, delta }) => {
+      const origin = getEventCoordinates(activatorEvent)
+      const rect = viewportRef.current?.getBoundingClientRect()
+      if (origin && rect && pageCount > 1) {
+        const x = origin.x + delta.x,
+          y = origin.y + delta.y
+        const inside =
+          y >= rect.top &&
+          y <= rect.bottom &&
+          (folderId
+            ? x >= rect.left && x <= rect.right
+            : !document.querySelector('.folder-panel[data-state="open"]'))
+        setEdge(!inside ? 0 : x < rect.left + 22 ? -1 : x > rect.right - 22 ? 1 : 0)
+      }
       const drop = (over?.data.current as TargetDragData | undefined)?.drop
       setTarget(drop?.kind === 'grid' && drop.folderId === (folderId ?? null) ? drop : null)
     },
@@ -519,8 +565,15 @@ export function DesktopGrid({
       const drop = (over?.data.current as TargetDragData | undefined)?.drop
       setTarget(drop?.kind === 'grid' && drop.folderId === (folderId ?? null) ? drop : null)
     },
-    onDragCancel: reset,
+    onDragCancel: () => {
+      setPageIndex(startPage.current)
+      reset()
+    },
     onDragEnd: ({ active: dragged, over }) => {
+      if (!over || workspace.settings.layoutLocked) {
+        setPageIndex(startPage.current)
+        return reset()
+      }
       const drop = (over?.data.current as TargetDragData | undefined)?.drop
       if (!dragged.data.current?.item || dragged.data.current.item.kind === 'folder') {
         if (active && drop?.kind === 'grid' && drop.folderId === (folderId ?? null)) {
@@ -585,7 +638,7 @@ export function DesktopGrid({
           surface.setNodeRef(node)
         }}
         className="slot-viewport min-h-0 flex-1 overflow-hidden"
-        style={{ paddingInline: Math.max(8, appearance.gapX / 2), paddingBlock: viewportPaddingY }}
+        style={{ paddingInline: viewportPaddingX, paddingBlock: viewportPaddingY }}
       >
         <div
           ref={rootRef}
@@ -595,6 +648,7 @@ export function DesktopGrid({
           data-layout-key={layoutKey}
           data-page={page + 1}
           data-sorting={!!dragId}
+          data-locked={workspace.settings.layoutLocked}
           data-folder={!!folderId}
           style={{
             width: columns * columnStep - appearance.gapX,
@@ -643,6 +697,7 @@ export function DesktopGrid({
               return (
                 <DraggableWidget
                   key={entry.id}
+                  locked={workspace.settings.layoutLocked}
                   widget={widget}
                   position={sourcePosition}
                   size={workspace.widgetSizes[widget.sizeKey]}
@@ -703,8 +758,45 @@ export function DesktopGrid({
               >
                 <ChevronLeft size={17} />
               </button>
-              <span className="min-w-12 text-center text-xs tabular-nums" aria-live="polite">
+              <span
+                className="relative min-w-12 rounded-md text-center text-xs tabular-nums focus-within:ring-2 focus-within:ring-primary/40"
+                aria-live="polite"
+              >
                 {page + 1} / {pageCount}
+                {pageCount <= 100 ? (
+                  <select
+                    aria-label={folderId ? '跳转分组页' : '跳转桌面页'}
+                    className="absolute inset-0 size-full cursor-pointer opacity-0"
+                    value={page}
+                    onChange={(event) => turnPage(Number(event.target.value))}
+                  >
+                    {Array.from({ length: pageCount }, (_, index) => (
+                      <option key={index} value={index}>
+                        {index + 1}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    key={page}
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    defaultValue={page + 1}
+                    aria-label={folderId ? '跳转分组页' : '跳转桌面页'}
+                    className="absolute inset-0 h-full w-full cursor-pointer bg-surface text-center text-foreground opacity-0 focus:opacity-100"
+                    onFocus={(event) => event.currentTarget.select()}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        event.currentTarget.value &&
+                        event.currentTarget.validity.valid
+                      )
+                        turnPage(event.currentTarget.valueAsNumber - 1)
+                      if (event.key === 'Escape') event.currentTarget.blur()
+                    }}
+                  />
+                )}
               </span>
               <button
                 type="button"

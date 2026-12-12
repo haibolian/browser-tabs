@@ -53,22 +53,6 @@ beforeEach(() => {
     height: 200,
     toJSON() {},
   }))
-  const original = window.getComputedStyle
-  vi.spyOn(window, 'getComputedStyle').mockImplementation((node) => {
-    const style = original(node)
-    if (node.classList.contains('slot-viewport')) {
-      Object.defineProperties(
-        style,
-        Object.fromEntries(
-          ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'].map((key) => [
-            key,
-            { value: '0px', configurable: true },
-          ]),
-        ),
-      )
-    }
-    return style
-  })
 })
 afterEach(() => {
   cleanup()
@@ -100,7 +84,7 @@ async function renderSavedDesktop(saved: Workspace) {
     return (
       <Shortcuts
         workspace={workspace}
-        update={(edit) => setWorkspace((current) => current && edit(current))}
+        update={(edit, action) => setWorkspace((current) => current && edit(current), action)}
         commandsRef={commands}
         widgets={[]}
       />
@@ -173,6 +157,9 @@ it('仅保留当前布局可清除旧缩放记录，撤销后恢复全部原坐�
     await vi.advanceTimersByTimeAsync(300)
   })
   const [snapshot] = vi.mocked(saveWorkspace).mock.calls[0]
+  expect(vi.mocked(saveWorkspace).mock.calls[0][4]).toEqual([
+    expect.objectContaining({ reason: '清除其他布局', workspace: saved }),
+  ])
   expect(snapshot.gridLayouts.desktop).toEqual({
     '4x2': expect.objectContaining({ github: { column: 3, row: 1 } }),
   })
@@ -189,6 +176,7 @@ it('仅保留当前布局可清除旧缩放记录，撤销后恢复全部原坐�
     cloudUploadTarget(connection),
     expect.objectContaining({ revision: 2 }),
     undefined,
+    [],
   )
 })
 
@@ -234,7 +222,7 @@ it('80 个网站只挂载当前页，翻页后卸载前一页并恢复当前页�
   expect(screen.getByRole('link', { name: '打开网站：网站0' })).toBeTruthy()
 })
 
-it('键盘拖拽跨页时保留来源，取消后移除隐藏来源', async () => {
+it('键盘拖拽跨页时保留来源，取消后回到原页和原位', async () => {
   render(<Grid />)
   const source = screen.getByRole('link', { name: '打开网站：网站0' })
   source.focus()
@@ -248,5 +236,64 @@ it('键盘拖拽跨页时保留来源，取消后移除隐藏来源', async () =
   )
   expect(document.querySelector('[data-grid-id="site-0"]')).not.toBeNull()
   fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
-  await waitFor(() => expect(document.querySelector('[data-grid-id="site-0"]')).toBeNull())
+  await waitFor(() =>
+    expect(document.querySelector('.desktop-grid')?.getAttribute('data-page')).toBe('1'),
+  )
+  expect(screen.getByRole('link', { name: '打开网站：网站0' })).toBeTruthy()
+})
+
+it('空白处滚轮和横向触控板手势每次翻一页，页码可跳转，输入框和组件内滚动不翻页', () => {
+  render(<Grid />)
+  const grid = screen.getByLabelText('桌面图标与小组件')
+  fireEvent.wheel(grid, { deltaY: 100 })
+  fireEvent.wheel(grid, { deltaY: 90 })
+  expect(grid.dataset.page).toBe('2')
+  fireEvent.wheel(grid, { deltaX: -100 })
+  expect(grid.dataset.page).toBe('1')
+  fireEvent.keyDown(grid, { code: 'PageDown' })
+  expect(grid.dataset.page).toBe('2')
+  fireEvent.change(screen.getByRole('combobox', { name: '跳转桌面页' }), { target: { value: '5' } })
+  expect(grid.dataset.page).toBe('6')
+  render(
+    <div className="desktop-widget">
+      <input aria-label="测试输入" />
+      <div data-testid="list" />
+    </div>,
+  )
+  fireEvent.keyDown(screen.getByLabelText('测试输入'), { code: 'PageDown' })
+  fireEvent.wheel(screen.getByTestId('list'), { deltaY: 90 })
+  expect(grid.dataset.page).toBe('6')
+})
+
+it('布局锁定后不能键盘拖拽、改尺寸或整理，解锁后仍可使用原坐标', async () => {
+  const state = createWorkspace()
+  state.settings.layoutLocked = true
+  const commands = await renderSavedDesktop(state)
+  const source = screen.getByRole('link', { name: '打开网站：GitHub' })
+  expect(source.hasAttribute('aria-roledescription')).toBe(false)
+  fireEvent.keyDown(source, { key: ' ', code: 'Space' })
+  expect(screen.getByLabelText('桌面图标与小组件').dataset.sorting).toBe('false')
+  fireEvent.contextMenu(source)
+  expect(screen.queryByRole('menuitem', { name: '布局' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: '移动到' })).toBeNull()
+  act(() => commands.current!.arrange('compact'))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  expect(saveWorkspace).not.toHaveBeenCalled()
+})
+
+it('拖到网格右边缘停留后翻页，Esc 取消回到来源页且不会创建分组', async () => {
+  render(<Grid />)
+  const grid = screen.getByLabelText('桌面图标与小组件')
+  const source = screen.getByRole('link', { name: '打开网站：网站0' })
+  fireEvent.mouseDown(source, { button: 0, clientX: 20, clientY: 30 })
+  fireEvent.mouseMove(document, { clientX: 50, clientY: 30 })
+  fireEvent.mouseMove(document, { clientX: 351, clientY: 66 })
+  await waitFor(() => expect(grid.dataset.sorting).toBe('true'))
+  expect(grid.dataset.page).toBe('1')
+  await waitFor(() => expect(grid.dataset.page).toBe('2'), { timeout: 1200 })
+  fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+  await waitFor(() => expect(grid.dataset.page).toBe('1'))
+  expect(screen.getAllByRole('link')).toHaveLength(8)
 })

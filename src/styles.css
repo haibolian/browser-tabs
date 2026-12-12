@@ -469,6 +469,10 @@ a:focus-visible {
 .widget-header:active {
   cursor: grabbing;
 }
+.desktop-grid[data-locked='true'] .widget-header {
+  cursor: default;
+  touch-action: auto;
+}
 .desktop-widget .widget-card > div:first-child {
   height: 20px;
   flex-shrink: 0;
@@ -627,6 +631,43 @@ a:focus-visible {
 .drop-folder {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+.group-pending::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  border-radius: var(--site-icon-radius, 18px);
+  border: 2px solid color-mix(in srgb, var(--desktop-foreground) 65%, transparent);
+  animation: group-outline 450ms linear both;
+}
+@keyframes group-outline {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.slot-viewport .folder-accept .folder-icon {
+  scale: 1.05;
+  transition: scale 140ms ease;
+}
+html[data-reduced-motion='true'] .group-pending::after {
+  animation: none;
+  border-style: dashed;
+}
+html[data-reduced-motion='true'] .folder-accept .folder-icon {
+  scale: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .group-pending::after {
+    animation: none;
+    border-style: dashed;
+  }
+  .slot-viewport .folder-accept .folder-icon {
+    scale: 1;
+  }
 }
 .drop-folder .folder-icon {
   transform: none;

@@ -83,6 +83,7 @@ export function ItemVisual({
 }
 
 export type TileHandlers = {
+  locked?: boolean
   onOpenFolder: (id: string) => void
   onEdit: (item: DesktopItem) => void
   onDelete: (item: DesktopItem) => void
@@ -91,6 +92,8 @@ export type TileHandlers = {
 }
 
 export function SiteTile({
+  locked = false,
+  pendingGroup = false,
   item,
   folders,
   currentFolderId,
@@ -115,6 +118,7 @@ export function SiteTile({
   openInNewTab: boolean
   drag?: Pick<ReturnType<typeof useDraggable>, 'attributes' | 'listeners'>
   isOver?: boolean
+  pendingGroup?: boolean
   isDragging?: boolean
   size: IconSize
   onResize: (size: IconSize) => void
@@ -134,6 +138,8 @@ export function SiteTile({
           className={cn(
             'site-tile group relative flex size-full min-w-0 flex-col items-center rounded-2xl',
             isOver && 'drop-folder',
+            pendingGroup && 'group-pending',
+            isOver && item.kind === 'folder' && 'folder-accept',
           )}
         >
           {item.kind === 'folder' ? (
@@ -146,7 +152,7 @@ export function SiteTile({
                 openInNewTab,
                 drag,
                 folders,
-                handlers: { onOpenFolder, onEdit, onDelete, onMove, onUngroup },
+                handlers: { onOpenFolder, onEdit, onDelete, onMove, onUngroup, locked },
               }}
             />
           ) : (
@@ -175,7 +181,7 @@ export function SiteTile({
             </a>
           </ContextMenuItem>
         )}
-        {!currentFolderId && (
+        {!currentFolderId && !locked && (
           <ContextMenuSub>
             <ContextMenuSubTrigger>
               <Maximize2 />
@@ -198,7 +204,7 @@ export function SiteTile({
           <Pencil />
           {item.kind === 'folder' ? '编辑分组' : '编辑图标'}
         </ContextMenuItem>
-        {item.kind === 'shortcut' && (
+        {item.kind === 'shortcut' && !locked && (
           <ContextMenuSub>
             <ContextMenuSubTrigger>
               <FolderInput />
@@ -225,7 +231,7 @@ export function SiteTile({
             </ContextMenuSubContent>
           </ContextMenuSub>
         )}
-        {item.kind === 'folder' && (
+        {item.kind === 'folder' && !locked && (
           <ContextMenuItem onAction={() => onUngroup(item.id)}>
             <Ungroup />
             解散分组，保留网站

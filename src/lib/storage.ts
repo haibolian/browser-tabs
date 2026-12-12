@@ -1,6 +1,7 @@
 import { openDB } from 'idb'
 import { createWorkspace, workspaceSchema, type Settings, type Workspace } from './workspace'
 import { pruneLayouts } from './workspace-layouts'
+import { snapshotLimit, type Checkpoint } from './workspace-history'
 import { cleanupSiteIcons } from './site-icon-cache'
 import { mergeWorkspace, type ConflictChoice, type WorkspaceVersion } from './workspace-merge'
 import { importInfinityBackup, type ImportedBackup } from './infinity-backup'
@@ -91,8 +92,26 @@ export function saveWorkspace(
   target: string | undefined,
   base: WorkspaceVersion,
   choice?: ConflictChoice,
+  checkpoints: Checkpoint[] = [],
 ) {
-  return persist({ workspace, base, choice }, target)
+  return persist({ workspace, base, choice, checkpoints }, target)
+}
+
+export type SnapshotSummary = Omit<Checkpoint, 'workspace'> & { imageId: string | null }
+const snapshotIndex = 'snapshot-index'
+export async function listSnapshots(): Promise<SnapshotSummary[]> {
+  return (await (await database).get('workspace', snapshotIndex)) ?? []
+}
+
+export async function loadSnapshot(id: string): Promise<ImportedBackup> {
+  const tx = (await database).transaction(['workspace', 'images'])
+  const raw = await tx.objectStore('workspace').get(`snapshot:${id}`)
+  if (!raw) throw new Error('该历史版本已过期')
+  const workspace = pruneLayouts(workspaceSchema.parse(raw))
+  const imageId = workspace.settings.imageId
+  const image = imageId ? await tx.objectStore('images').get(imageId) : undefined
+  if (imageId && !(image instanceof Blob)) throw new Error('历史版本缺少壁纸')
+  return { workspace, image, source: 'blank', notices: [] }
 }
 
 export function queueManualBackup(target: string) {
@@ -100,7 +119,12 @@ export function queueManualBackup(target: string) {
 }
 
 async function persist(
-  edit: { workspace: Workspace; base: WorkspaceVersion; choice?: ConflictChoice } | null,
+  edit: {
+    workspace: Workspace
+    base: WorkspaceVersion
+    choice?: ConflictChoice
+    checkpoints: Checkpoint[]
+  } | null,
   cloudTarget?: string,
 ): Promise<WorkspaceVersion> {
   const db = await database
@@ -125,6 +149,25 @@ async function persist(
     !(await transaction.objectStore('images').getKey(workspace.settings.imageId))
   )
     throw new Error('找不到壁纸，请重新上传')
+  // 快照、工作区与待上传记录一起提交，写入失败时不能只完成替换。
+  if (edit?.checkpoints.length) {
+    const index: SnapshotSummary[] = (await workspaceStore.get(snapshotIndex)) ?? []
+    const records = edit.checkpoints.map(({ workspace: previous, ...meta }) => ({
+      meta,
+      previous:
+        edit.base.revision === revision
+          ? previous
+          : mergeWorkspace(edit.base.workspace, previous, current, edit.choice),
+    }))
+    for (const { meta, previous } of records) {
+      if (index.some(({ id }) => id === meta.id)) continue
+      await workspaceStore.put(previous, `snapshot:${meta.id}`)
+      index.unshift({ ...meta, imageId: previous.settings.imageId })
+    }
+    for (const expired of index.splice(snapshotLimit))
+      await workspaceStore.delete(`snapshot:${expired.id}`)
+    await workspaceStore.put(index, snapshotIndex)
+  }
   if (cloudTarget) {
     const queue = transaction.objectStore('cloudUploads')
     const previous = uploadRecord(await queue.get(cloudTarget))
@@ -161,7 +204,7 @@ async function persist(
   await transaction.done
   if (edit) announceWorkspace(revision + 1)
   if (cloudTarget) notifyCloudUploads()
-  if (imageChanged) scheduleImageCleanup()
+  if (imageChanged || edit?.checkpoints.length) scheduleImageCleanup()
   return { workspace, revision: edit ? revision + 1 : revision }
 }
 
@@ -224,6 +267,8 @@ export async function cleanupImages() {
   const current: Workspace | undefined = await tx.objectStore('workspace').get('current')
   if (!current) return
   const keep = new Set([current.settings.imageId])
+  const snapshots: SnapshotSummary[] = (await tx.objectStore('workspace').get(snapshotIndex)) ?? []
+  for (const snapshot of snapshots) keep.add(snapshot.imageId)
   const uploads: CloudUploadRecord[] = await tx.objectStore('cloudUploads').getAll()
   for (const record of uploads) {
     if (record.pending) keep.add(record.pending.workspace.settings.imageId)

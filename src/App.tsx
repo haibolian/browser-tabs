@@ -21,6 +21,7 @@ import {
   wallpapers,
   getWallpaperValue,
   type Workspace,
+  type Note,
   type UpdateWorkspace,
 } from '@/lib/workspace'
 import { useTheme } from '@/hooks/use-theme'
@@ -86,6 +87,8 @@ function useWallpaperImage(imageId: string | null) {
 function Desktop({
   workspace,
   update,
+  undo,
+  redo,
   saving,
   saveError,
   conflict,
@@ -96,6 +99,8 @@ function Desktop({
 }: {
   workspace: Workspace
   update: UpdateWorkspace
+  undo?: () => void
+  redo?: () => void
   saving: boolean
   saveError: string | null
   conflict: boolean
@@ -108,6 +113,9 @@ function Desktop({
   const shortcutCommands = useRef<ShortcutCommands | null>(null)
   const resolvedTheme = useTheme(workspace.settings.theme)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
+  const [draftNote, setDraftNote] = useState<Note | null>(null)
+  const [todoText, setTodoText] = useState('')
+  const todoDraft = { text: todoText, setText: setTodoText }
   const { imageUrl, imageBrightness, imageError } = useWallpaperImage(workspace.settings.imageId)
   const background = wallpapers.find((wallpaper) => wallpaper.id === workspace.settings.wallpaper)
   useEffect(() => {
@@ -118,15 +126,14 @@ function Desktop({
   }, [workspace.settings.reducedMotion])
   function newNote() {
     const id = createId()
-    update((state) => ({
-      ...state,
-      notes: [{ id, title: '', content: '', updatedAt: Date.now() }, ...state.notes],
-    }))
+    setDraftNote({ id, title: '', content: '', updatedAt: Date.now() })
     setSelectedNoteId(id)
     setPanel('notes')
   }
   function openNote(id?: string) {
-    setSelectedNoteId(id ?? workspace.notes[0]?.id ?? null)
+    const last = workspace.notes.find((note) => note.id === selectedNoteId)
+    const latest = [...workspace.notes].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+    setSelectedNoteId(id ?? last?.id ?? latest?.id ?? null)
     setPanel('notes')
   }
   const widgets = workspace.settings.showWidgets
@@ -136,7 +143,12 @@ function Desktop({
           label: '待办',
           sizeKey: 'todo' as const,
           content: (
-            <TodoWidget workspace={workspace} update={update} onExpand={() => setPanel('todo')} />
+            <TodoWidget
+              draft={todoDraft}
+              workspace={workspace}
+              update={update}
+              onExpand={() => setPanel('todo')}
+            />
           ),
         },
         {
@@ -154,8 +166,17 @@ function Desktop({
       transition={{ type: 'spring', stiffness: 300, damping: 28 }}
     >
       <DesktopMenu
-        onAdd={() => shortcutCommands.current?.addShortcut()}
-        onNewFolder={() => shortcutCommands.current?.newFolder()}
+        onAdd={(point, url) => shortcutCommands.current?.addShortcut(point, url)}
+        onNewFolder={(point) => shortcutCommands.current?.newFolder(point)}
+        locked={workspace.settings.layoutLocked}
+        onToggleLock={() =>
+          update((state) => ({
+            ...state,
+            settings: { ...state.settings, layoutLocked: !state.settings.layoutLocked },
+          }))
+        }
+        undo={undo}
+        redo={redo}
         onSettings={() => setPanel('settings')}
       >
         <div
@@ -208,7 +229,7 @@ function Desktop({
             {(saveError || imageError) && (
               <div
                 role="alert"
-                className="mx-auto mb-3 flex max-w-xl shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900"
+                className="fixed inset-x-3 top-3 z-40 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-50/95 px-4 py-2.5 text-xs text-amber-900"
               >
                 <span>{saveError || imageError}</span>
                 {conflict ? (
@@ -238,9 +259,16 @@ function Desktop({
               widgets={widgets}
               commandsRef={shortcutCommands}
             />
-            {cloudConnection && cloudUpload.state.phase !== 'idle' && (
-              <div className="mx-auto flex shrink-0 items-center gap-3 py-1">
-                <CloudUploadStatus state={cloudUpload.state} />
+            {cloudConnection && !saveError && !imageError && cloudUpload.state.phase !== 'idle' && (
+              <div
+                className={cn(
+                  'fixed right-3 top-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2',
+                  cloudUpload.state.phase === 'error'
+                    ? 'rounded-xl bg-surface px-3 py-2 shadow-sm'
+                    : 'pointer-events-none',
+                )}
+              >
+                <CloudUploadStatus compact state={cloudUpload.state} />
                 {cloudUpload.state.phase === 'error' && (
                   <>
                     <Button variant="ghost" size="sm" onClick={cloudUpload.retry}>
@@ -257,6 +285,7 @@ function Desktop({
         </div>
       </DesktopMenu>
       <TodoDialog
+        draft={todoDraft}
         open={panel === 'todo'}
         onOpenChange={(open) => {
           if (!open) setPanel(null)
@@ -266,11 +295,19 @@ function Desktop({
       />
       <NotesDialog
         open={panel === 'notes'}
+        draft={draftNote}
+        setDraft={setDraftNote}
         onOpenChange={(open) => {
-          if (!open) setPanel(null)
+          if (!open) {
+            setPanel(null)
+            setDraftNote(null)
+          }
         }}
         selectedId={selectedNoteId}
-        onSelect={setSelectedNoteId}
+        onSelect={(id) => {
+          setDraftNote(null)
+          setSelectedNoteId(id)
+        }}
         workspace={workspace}
         update={update}
         onNew={newNote}
@@ -292,7 +329,7 @@ function Desktop({
         cloudUpload={cloudUpload}
       />
       <Toaster
-        position="bottom-center"
+        position="top-center"
         theme={resolvedTheme}
         toastOptions={{ className: 'blank-toast', duration: 4000 }}
         closeButton
@@ -313,11 +350,13 @@ export default function App() {
     conflict,
     retrySave,
     flushWorkspace,
+    undo,
+    redo,
   } = useWorkspace(connection)
   const cloudUpload = useCloudUpload(connection, flushWorkspace)
   const update: UpdateWorkspace = useCallback(
-    (updater) => {
-      setWorkspace((current) => (current ? updater(current) : current))
+    (updater, action) => {
+      setWorkspace((current) => (current ? updater(current) : current), action)
     },
     [setWorkspace],
   )
@@ -340,6 +379,8 @@ export default function App() {
   return (
     <TooltipProvider>
       <Desktop
+        undo={undo}
+        redo={redo}
         workspace={workspace}
         update={update}
         saving={saving}

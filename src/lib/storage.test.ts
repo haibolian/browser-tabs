@@ -10,6 +10,8 @@ import {
   queueManualBackup,
   cleanupImages,
   holdDraftImage,
+  listSnapshots,
+  loadSnapshot,
   loadImage,
   loadWallpaperImage,
   saveImage,
@@ -29,6 +31,54 @@ it('同时首次打开使用同一份初始数据，未修改时无需重新读�
   const [a, b] = await Promise.all([loadWorkspace(), loadWorkspace()])
   expect(a).toEqual(b)
   expect(await loadWorkspace(a!.revision)).toBeNull()
+})
+
+it('历史版本和工作区一起提交，保留最近十份，过期快照不再占用壁纸', async () => {
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const initial = createWorkspace()
+    await saveImage('old-snapshot', new Blob(['old-wallpaper']))
+    initial.settings.imageId = 'old-snapshot'
+    const base = await saveWorkspace(initial)
+    const current = createWorkspace()
+    const first = await commit(current, undefined, base, undefined, [
+      { id: 'original', time: now, reason: '导入备份', workspace: initial },
+    ])
+    clock.mockReturnValue(now + 120_000)
+    await cleanupImages()
+    const saved = await loadSnapshot('original')
+    expect(saved.workspace).toEqual(initial)
+    expect(await saved.image!.text()).toBe('old-wallpaper')
+    expect((await loadWorkspace())!.workspace).toEqual(current)
+    const checkpoints = Array.from({ length: 10 }, (_, n) => ({
+      id: `version-${n}`,
+      time: now + n + 1,
+      reason: '整理桌面' as const,
+      workspace: current,
+    }))
+    await commit({ ...current, todos: [] }, undefined, first, undefined, checkpoints)
+    const entries = await listSnapshots()
+    expect(entries).toHaveLength(10)
+    expect(entries[0].id).toBe('version-9')
+    await expect(loadSnapshot('original')).rejects.toThrow('已过期')
+    await cleanupImages()
+    await expect(loadImage('old-snapshot')).rejects.toThrow('找不到')
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('保存发生冲突时不留下未执行操作的快照', async () => {
+  const base = await saveWorkspace(createWorkspace())
+  await commit({ ...base.workspace, iconSizes: { github: '2x1' } }, undefined, base)
+  const previous = await listSnapshots()
+  await expect(
+    commit({ ...base.workspace, iconSizes: { github: '4x2' } }, undefined, base, undefined, [
+      { id: 'no-write', time: Date.now(), reason: '整理桌面', workspace: base.workspace },
+    ]),
+  ).rejects.toThrow(WorkspaceConflict)
+  expect(await listSnapshots()).toEqual(previous)
 })
 
 it('校验改变字段顺序不产生冲突，组内排序和不同网站的修改都能保留', async () => {

@@ -30,6 +30,7 @@ export type GridEntry = { id: string; columns: number; rows: number }
 export type PlacedEntry = GridEntry & GridPosition
 export type GridPositions = Record<string, GridPosition>
 export type GridLayouts = Record<string, GridPositions>
+export type DesktopLayoutAction = 'compact' | 'keep-current'
 
 export function getGridTrackCount(available: number, size: number, gap: number, labelHeight = 0) {
   // Browser layout rounds fractional CSS pixels; allow one layout subpixel at the boundary.
@@ -50,14 +51,10 @@ export function responsiveGridPositions(
   if (exact) return exact
   const candidates = Object.entries(layouts).map(([key, positions]) => {
     const [width, height] = key.split('x').map(Number)
-    return { width, height, positions }
+    const distance = (width - columns) ** 2 + (height - rows) ** 2
+    return { width, height, positions, distance }
   })
-  candidates.sort(
-    (a, b) =>
-      Math.abs(a.width - columns) - Math.abs(b.width - columns) ||
-      b.width - a.width ||
-      Math.abs(a.height - rows) - Math.abs(b.height - rows),
-  )
+  candidates.sort((a, b) => a.distance - b.distance || b.width - a.width || b.height - a.height)
   const reference = candidates[0]
   if (!reference) return legacy
   return Object.fromEntries(
@@ -140,8 +137,11 @@ export function arrangeDesktop(
     }
     pending.push(size)
   }
+  // 排布时空位只会减少；同尺寸的后续图标无需从第一页重新查找。
+  const firstRow = new Map<string, number>()
   for (const entry of pending) {
-    let row = 0
+    const sizeKey = gridLayoutKey(entry.columns, entry.rows)
+    let row = firstRow.get(sizeKey) ?? 0
     let location: PlacedEntry | undefined
     while (!location) {
       if (rowsPerPage !== undefined && (row % rowsPerPage) + entry.rows > rowsPerPage) {
@@ -157,6 +157,7 @@ export function arrangeDesktop(
       }
       row++
     }
+    firstRow.set(sizeKey, location.row)
     placed.push(location)
   }
   return entries.map((entry) => placed.find((item) => item.id === entry.id)!)

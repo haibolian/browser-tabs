@@ -46,6 +46,7 @@ const backupSchema = z.object({
 
 export type ImportedBackup = {
   workspace: Workspace
+  image?: Blob
   source: 'blank' | 'infinity'
   notices: string[]
 }

@@ -114,7 +114,8 @@ export const workspaceSchema = z
         imageId: z.string().nullable(),
         imageDim: z.number().min(0).max(60),
         wallpaperBlur: z.number().min(0).max(30).default(0),
-        searchEngine: z.enum(['bing', 'google', 'baidu']),
+        // 旧版云端服务校验 v1 备份时仍要求此字段。
+        searchEngine: z.enum(['bing', 'google', 'baidu']).default('bing'),
         openInNewTab: z.boolean(),
         showSeconds: z.boolean(),
         showWidgets: z.boolean(),
@@ -330,12 +331,6 @@ export function getDesktopOrder(saved: string[], available: string[]): string[] 
   const valid = new Set(available)
   const ordered = [...new Set(saved)].filter((id) => valid.has(id))
   return [...ordered, ...available.filter((id) => !ordered.includes(id))]
-}
-
-export const searchEngines = {
-  bing: { label: '必应', letter: 'b', url: 'https://www.bing.com/search?q=' },
-  google: { label: 'Google', letter: 'G', url: 'https://www.google.com/search?q=' },
-  baidu: { label: '百度', letter: '百', url: 'https://www.baidu.com/s?wd=' },
 }
 
 export const wallpapers = [

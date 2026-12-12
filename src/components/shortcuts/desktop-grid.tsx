@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,7 +12,6 @@ import { useDndMonitor, useDraggable, useDroppable, type CollisionDetection } fr
 import { CSS, type Transform } from '@dnd-kit/utilities'
 import { motion } from 'motion/react'
 import { Check, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
-import { toast } from 'sonner'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -30,15 +30,17 @@ import {
   gridLayoutKey,
   getGridTrackCount,
   gridTarget,
-  responsiveGridPositions,
+  type DesktopLayoutAction,
   type GridPositions,
 } from '@/lib/desktop-layout'
-import { getDesktopOrder, type DesktopItem, type Workspace } from '@/lib/workspace'
+import type { DesktopItem, Workspace } from '@/lib/workspace'
+import { gridSpacing } from '@/lib/icon-appearance'
 import { SiteTile, type TileHandlers } from './site-tile'
 import { WidgetDragContext } from '@/components/widgets/widget-drag-context'
 import { ActionVisual } from './action-visual'
 import {
   compactFolderLayout,
+  desktopGridLayout,
   reorderFolder,
   type GridDrop,
   type ShortcutDrop,
@@ -248,14 +250,19 @@ function FolderAddTile({ position, onAdd }: { position: TilePosition; onAdd: () 
   )
 }
 
+export type ReadDesktopLayout = (action: DesktopLayoutAction) => {
+  key: string
+  positions: GridPositions
+}
+
 export type DesktopGridProps = TileHandlers & {
   items: DesktopItem[]
   workspace: Workspace
   widgets?: DesktopWidget[]
   folderId?: string
-  arrangeRef?: RefObject<(() => void) | null>
+  arrangeRef?: RefObject<ReadDesktopLayout | null>
   onAdd: () => void
-  onPositionsChange: (key: string, positions: GridPositions, moved?: boolean) => void
+  onPositionsChange: (key: string, positions: GridPositions) => void
   onWidgetSizeChange?: (
     key: keyof Workspace['widgetSizes'],
     size: WidgetSize,
@@ -287,67 +294,37 @@ export function DesktopGrid({
   const appearance = workspace.settings.icons
   const drag = useShortcutDrag()
   const dragId = drag.activeItem?.id ?? drag.activeId
-  const [metrics, setMetrics] = useState({ width: 0, height: 0, measured: false })
+  const [metrics, setMetrics] = useState<{ columns: number; rows: number } | null>(null)
   const [target, setTarget] = useState<GridDrop | null>(null)
   const [pageIndex, setPageIndex] = useState(0)
   const [hoverPage, setHoverPage] = useState<number | null>(null)
   const [folderAvailable, setFolderAvailable] = useState(window.innerHeight * 0.88 - 110)
   useDragClickGuard(!!dragId)
   const columnStep = appearance.size + appearance.gapX
-  const rowStep = appearance.size + appearance.gapY
+  const { rowStep, labelHeight, gapY } = gridSpacing(appearance)
   const viewportPaddingY = folderId ? 16 : 8
-  const labelHeight = appearance.showName ? appearance.nameSize * 1.1 + 6 : 0
-  const columns = getGridTrackCount(metrics.width, appearance.size, appearance.gapX)
+  const columns = metrics?.columns ?? 1
   const contentRows = Math.ceil((items.length + 1) / columns)
-  const contentHeight = contentRows * rowStep - appearance.gapY + labelHeight + viewportPaddingY * 2
+  const contentHeight = contentRows * rowStep - gapY + labelHeight + viewportPaddingY * 2
   const folderPaged = contentHeight > folderAvailable
   const folderRows = folderPaged
     ? getGridTrackCount(
         folderAvailable - viewportPaddingY * 2 - 36,
         appearance.size,
-        appearance.gapY,
+        gapY,
         labelHeight,
       )
     : contentRows
-  const rows = folderId
-    ? folderRows
-    : getGridTrackCount(metrics.height, appearance.size, appearance.gapY, labelHeight)
+  const rows = folderId ? folderRows : (metrics?.rows ?? 1)
   const folderHeight = Math.min(
     folderAvailable,
-    folderRows * rowStep -
-      appearance.gapY +
-      labelHeight +
-      viewportPaddingY * 2 +
-      (folderPaged ? 36 : 0),
+    folderRows * rowStep - gapY + labelHeight + viewportPaddingY * 2 + (folderPaged ? 36 : 0),
   )
   const layoutKey = gridLayoutKey(columns, rows)
   const gridId = folderId ? `folder:${folderId}` : 'desktop'
-  const layouts = workspace.gridLayouts[gridId] ?? {}
-  const savedProfile = layouts[layoutKey]
-  const saved = responsiveGridPositions(layouts, columns, rows, workspace.desktopPositions)
-  const order = getDesktopOrder(folderId ? [] : workspace.desktopOrder, [
-    ...widgets.map((widget) => widget.id),
-    ...items.map((item) => item.id),
-  ])
-  const entries = [
-    ...order.map((id) => {
-      const widget = widgets.find((entry) => entry.id === id)
-      const item = items.find((entry) => entry.id === id)
-      const size = widget
-        ? widgetSizePresets.find((entry) => entry.id === workspace.widgetSizes[widget.sizeKey])!
-        : folderId
-          ? { columns: 1, rows: 1 }
-          : getIconSize(id, item!.kind, workspace.iconSizes)
-      return { id, columns: size.columns, rows: size.rows }
-    }),
-    ...(folderId ? [{ id: 'action:add', columns: 1, rows: 1 }] : []),
-  ]
   const layout = folderId
-    ? compactFolderLayout(
-        entries.map((entry) => entry.id),
-        columns,
-      )
-    : arrangeDesktop(entries, saved, columns, undefined, rows)
+    ? compactFolderLayout([...items.map((item) => item.id), 'action:add'], columns)
+    : desktopGridLayout(workspace, columns, rows, items, widgets)
   const active = layout.find((entry) => entry.id === dragId)
   const preview =
     active && target
@@ -364,7 +341,7 @@ export function DesktopGrid({
             columns,
           )
         : arrangeDesktop(
-            entries,
+            layout,
             { ...positionsFromLayout(layout), [active.id]: target.position },
             columns,
             active.id,
@@ -377,22 +354,26 @@ export function DesktopGrid({
   useLayoutEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
-    const measure = () => {
-      const bounds = viewport.getBoundingClientRect()
-      const style = getComputedStyle(viewport)
-      const width = bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      const height = bounds.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+    // 窗口可以连续缩放。只在槽位数量变化时重排，测量结果不写入工作区。
+    const measure = (width: number, height: number) => {
+      const columns = getGridTrackCount(width, appearance.size, appearance.gapX)
+      const rows = getGridTrackCount(height, appearance.size, gapY, labelHeight)
       setMetrics((current) =>
-        current.measured && current.width === width && current.height === height
-          ? current
-          : { width, height, measured: true },
+        current?.columns === columns && current.rows === rows ? current : { columns, rows },
       )
     }
-    measure()
-    const observer = new ResizeObserver(measure)
+    const bounds = viewport.getBoundingClientRect()
+    const style = getComputedStyle(viewport)
+    measure(
+      bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      bounds.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+    )
+    const observer = new ResizeObserver(([{ contentRect }]) =>
+      measure(contentRect.width, contentRect.height),
+    )
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [folderHeight, appearance.gapX])
+  }, [appearance.size, appearance.gapX, gapY, labelHeight])
 
   useLayoutEffect(() => {
     if (!folderId || !viewportRef.current) return
@@ -412,31 +393,14 @@ export function DesktopGrid({
     }
   }, [folderId])
 
-  useEffect(() => {
-    if (!arrangeRef) return
-    arrangeRef.current = () => {
-      const previous = positionsFromLayout(layout)
-      onPositionsChange(
-        layoutKey,
-        positionsFromLayout(arrangeDesktop(entries, {}, columns, undefined, rows)),
-        true,
-      )
-      setPageIndex(0)
-      toast('桌面已整理', {
-        action: { label: '撤销', onClick: () => onPositionsChange(layoutKey, previous, true) },
-      })
-    }
-    return () => {
-      arrangeRef.current = null
+  useImperativeHandle(arrangeRef, () => (action: DesktopLayoutAction) => {
+    if (action === 'keep-current') return { key: layoutKey, positions: positionsFromLayout(layout) }
+    setPageIndex(0)
+    return {
+      key: layoutKey,
+      positions: positionsFromLayout(arrangeDesktop(layout, {}, columns, undefined, rows)),
     }
   })
-  useEffect(() => {
-    if (folderId || !metrics.measured || savedProfile || dragId) return
-    const frame = requestAnimationFrame(() =>
-      onPositionsChange(layoutKey, positionsFromLayout(layout), false),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [folderId, metrics.measured, savedProfile, dragId, layoutKey, layout, onPositionsChange])
 
   function turnPage(nextPage: number) {
     setPageIndex(Math.max(0, Math.min(pageCount - 1, nextPage)))
@@ -477,7 +441,7 @@ export function DesktopGrid({
       x: args.collisionRect.left + args.collisionRect.width / 2,
       y: args.collisionRect.top + args.collisionRect.height / 2,
     }
-    if (folderId && (point.y < rect.top || point.y > rect.top + metrics.height)) return []
+    if (folderId && (point.y < rect.top || point.y > rect.bottom)) return []
     const sourceItem = args.active.data.current?.item as DesktopItem | undefined
     if (!folderId && sourceItem?.kind === 'shortcut') {
       const candidate = layout.find((entry) => {
@@ -488,7 +452,7 @@ export function DesktopGrid({
         const x = rect.left + entry.column * columnStep
         const y = rect.top + (entry.row % rows) * rowStep
         const width = entry.columns * columnStep - appearance.gapX
-        const height = entry.rows * rowStep - appearance.gapY
+        const height = entry.rows * rowStep - gapY
         return (
           point.x >= x + width * inset &&
           point.x <= x + width * (1 - inset) &&
@@ -526,10 +490,7 @@ export function DesktopGrid({
           ),
           row:
             page * rows +
-            Math.max(
-              0,
-              Math.min(rows - 1, Math.floor((point.y - rect.top + appearance.gapY / 2) / rowStep)),
-            ),
+            Math.max(0, Math.min(rows - 1, Math.floor((point.y - rect.top + gapY / 2) / rowStep))),
         }
       : gridTarget(
           (args.collisionRect.left - rect.left) / columnStep,
@@ -564,13 +525,13 @@ export function DesktopGrid({
       if (!dragged.data.current?.item || dragged.data.current.item.kind === 'folder') {
         if (active && drop?.kind === 'grid' && drop.folderId === (folderId ?? null)) {
           const next = arrangeDesktop(
-            entries,
+            layout,
             { ...positionsFromLayout(layout), [active.id]: drop.position },
             columns,
             active.id,
             rows,
           )
-          onPositionsChange(layoutKey, positionsFromLayout(next), true)
+          onPositionsChange(layoutKey, positionsFromLayout(next))
         }
       }
       reset()
@@ -581,13 +542,13 @@ export function DesktopGrid({
       left: entry.column * columnStep,
       top: (entry.row % rows) * rowStep,
       width: entry.columns * columnStep - appearance.gapX,
-      height: entry.rows * rowStep - appearance.gapY,
+      height: entry.rows * rowStep - gapY,
       hidden,
     }
   }
   function resizeWidget(widget: DesktopWidget, size: WidgetSize) {
     const preset = widgetSizePresets.find((entry) => entry.id === size)!
-    const resized = entries.map((entry) =>
+    const resized = layout.map((entry) =>
       entry.id === widget.id ? { ...entry, columns: preset.columns, rows: preset.rows } : entry,
     )
     onWidgetSizeChange?.(
@@ -601,7 +562,7 @@ export function DesktopGrid({
   }
   function resizeIcon(item: DesktopItem, size: IconSize) {
     const preset = iconSizePresets.find((entry) => entry.id === size)!
-    const resized = entries.map((entry) =>
+    const resized = layout.map((entry) =>
       entry.id === item.id ? { ...entry, columns: preset.columns, rows: preset.rows } : entry,
     )
     onIconSizeChange(
@@ -637,8 +598,8 @@ export function DesktopGrid({
           data-folder={!!folderId}
           style={{
             width: columns * columnStep - appearance.gapX,
-            height: rows * rowStep - appearance.gapY + labelHeight,
-            visibility: metrics.measured ? 'visible' : 'hidden',
+            height: rows * rowStep - gapY + labelHeight,
+            visibility: metrics ? 'visible' : 'hidden',
           }}
         >
           {Array.from({ length: rows }, (_, row) =>
@@ -662,7 +623,7 @@ export function DesktopGrid({
               initial={false}
               style={{
                 width: active.columns * columnStep - appearance.gapX,
-                height: active.rows * rowStep - appearance.gapY,
+                height: active.rows * rowStep - gapY,
               }}
               animate={{
                 x: target.position.column * columnStep,

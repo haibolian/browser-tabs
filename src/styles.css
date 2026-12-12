@@ -453,6 +453,7 @@ a:focus-visible {
 .desktop-widget {
   height: 100%;
   align-self: stretch;
+  container: widget / size;
 }
 .desktop-widget .widget-card {
   height: 100%;
@@ -566,6 +567,32 @@ a:focus-visible {
 .desktop-widget .todo-empty p,
 .desktop-widget .notes-empty span {
   font-size: 10px;
+}
+@container widget (max-height: 130px) {
+  .desktop-widget .widget-card {
+    padding: 6px;
+  }
+  .desktop-widget .widget-card > div:first-child {
+    margin-bottom: 2px;
+  }
+  .desktop-widget form,
+  .desktop-widget .widget-card > button {
+    margin-top: 2px;
+    height: 23px;
+  }
+  .desktop-widget .todo-empty > span,
+  .desktop-widget .notes-empty svg {
+    display: none;
+  }
+}
+@container widget (max-width: 128px) {
+  .widget-header > span,
+  .desktop-widget form > svg {
+    display: none;
+  }
+  .desktop-widget .widget-card {
+    padding-inline: 6px;
+  }
 }
 .site-launch > span > span:first-child {
   transition:
@@ -735,14 +762,33 @@ a:focus-visible {
   .clock-face {
     font-size: 64px;
   }
-  .search-bar {
-    margin-top: 24px;
+}
+@media (max-height: 520px) {
+  .desktop main {
+    padding-block: 8px;
   }
-  .search-bar > svg {
-    display: none;
+  .clock-section {
+    padding-block: 0 12px;
   }
-  .search-bar > kbd {
-    display: none;
+  .clock-face {
+    font-size: clamp(36px, 11vh, 56px);
+  }
+  .clock-face .clock-seconds {
+    padding-bottom: 0.12em;
+  }
+}
+@media (max-height: 370px) {
+  .clock-section {
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+    padding-bottom: 4px;
+  }
+  .clock-section > div:last-child {
+    margin-top: 0;
+  }
+  .clock-face {
+    font-size: 32px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -750,7 +796,6 @@ a:focus-visible {
   .animate-pulse {
     animation: none;
   }
-  .search-bar:focus-within,
   .group:hover .wallpaper-option {
     translate: none;
   }
@@ -790,7 +835,6 @@ html[data-reduced-motion='true'] .animate-spin,
 html[data-reduced-motion='true'] .animate-pulse {
   animation: none;
 }
-html[data-reduced-motion='true'] .search-bar:focus-within,
 html[data-reduced-motion='true'] .group:hover .wallpaper-option {
   translate: none;
 }

@@ -1,18 +1,18 @@
 /** Coalesces edits, serializes writes, and retains the latest snapshot after a failure. */
-export class SaveQueue<T> {
+export class SaveQueue<T, Result = void> {
   private pending: { value: T } | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private running: Promise<void> | null = null
   private firstQueuedAt: number | null = null
-  private write: (value: T) => Promise<void>
-  private onSaved: (value: T) => void
+  private write: (value: T) => Promise<Result>
+  private onSaved: (value: T, result: Result) => void
   private onError: (error: unknown) => void
   private delay: number
   private maxWait: number
 
   constructor(
-    write: (value: T) => Promise<void>,
-    onSaved: (value: T) => void,
+    write: (value: T) => Promise<Result>,
+    onSaved: (value: T, result: Result) => void,
     onError: (error: unknown) => void,
     delay = 250,
     maxWait = 1000,
@@ -51,8 +51,8 @@ export class SaveQueue<T> {
         this.pending = null
         this.firstQueuedAt = null
         try {
-          await this.write(job.value)
-          this.onSaved(job.value)
+          const result = await this.write(job.value)
+          this.onSaved(job.value, result)
         } catch (error) {
           if (!this.pending) {
             this.pending = job

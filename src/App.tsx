@@ -4,13 +4,14 @@ import { CircleAlert, CloudOff, Feather } from 'lucide-react'
 import { Toaster } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { ClockSearch } from '@/components/clock-search'
+import { Clock } from '@/components/clock'
 import { SettingsDialog } from '@/components/settings-dialog'
 import { Shortcuts, type ShortcutCommands } from '@/components/shortcuts/shortcuts'
 import { DesktopMenu } from '@/components/shortcuts/desktop-menu'
 import { NotesDialog, NotesWidget } from '@/components/widgets/notes-widget'
 import { TodoDialog, TodoWidget } from '@/components/widgets/todo-widget'
 import { useWorkspace } from '@/hooks/use-workspace'
+import type { ConflictChoice } from '@/lib/workspace-merge'
 import { useCloudConnection } from '@/hooks/use-cloud-connection'
 import { useCloudUpload, type CloudUpload } from '@/hooks/use-cloud-upload'
 import { CloudUploadStatus } from '@/components/cloud-upload-status'
@@ -87,8 +88,8 @@ function Desktop({
   update,
   saving,
   saveError,
+  conflict,
   retrySave,
-  onImport,
   cloudConnection,
   connectionError,
   cloudUpload,
@@ -97,8 +98,8 @@ function Desktop({
   update: UpdateWorkspace
   saving: boolean
   saveError: string | null
-  retrySave: () => void
-  onImport: (workspace: Workspace) => void
+  conflict: boolean
+  retrySave: (choice?: ConflictChoice) => void
   cloudConnection: CloudConnection | null
   connectionError: string | null
   cloudUpload: CloudUpload
@@ -202,24 +203,35 @@ function Desktop({
           )}
           <main
             style={{ maxWidth: Math.max(1220, workspace.settings.icons.maxWidth + 80) }}
-            className="mx-auto flex min-h-0 w-full flex-1 flex-col px-10 pb-3 pt-5 max-sm:px-5"
+            className="mx-auto flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-10 pb-3 pt-5 max-sm:px-5"
           >
             {(saveError || imageError) && (
               <div
                 role="alert"
-                className="mx-auto mb-3 flex max-w-xl items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900"
+                className="mx-auto mb-3 flex max-w-xl shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/50 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900"
               >
                 <span>{saveError || imageError}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={saveError ? retrySave : () => setPanel('settings')}
-                >
-                  {saveError ? '重新保存' : '检查壁纸'}
-                </Button>
+                {conflict ? (
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="sm" onClick={() => retrySave('local')}>
+                      保留本页修改
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => retrySave('remote')}>
+                      采用其他页修改
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => (saveError ? retrySave() : setPanel('settings'))}
+                  >
+                    {saveError ? '重新保存' : '检查壁纸'}
+                  </Button>
+                )}
               </div>
             )}
-            <ClockSearch workspace={workspace} update={update} />
+            <Clock showSeconds={workspace.settings.showSeconds} />
             <Shortcuts
               workspace={workspace}
               update={update}
@@ -272,10 +284,9 @@ function Desktop({
         }}
         workspace={workspace}
         update={update}
-        onImport={onImport}
         imageUrl={imageUrl}
         resolvedTheme={resolvedTheme}
-        onArrangeDesktop={() => shortcutCommands.current?.arrange()}
+        onArrangeDesktop={(action) => shortcutCommands.current?.arrange(action)}
         cloudConnection={cloudConnection}
         connectionError={connectionError}
         cloudUpload={cloudUpload}
@@ -293,9 +304,17 @@ function Desktop({
 
 export default function App() {
   const { connection, error: connectionError } = useCloudConnection()
-  const { workspace, setWorkspace, loadError, saveError, saving, retrySave } =
-    useWorkspace(connection)
-  const cloudUpload = useCloudUpload(connection)
+  const {
+    workspace,
+    setWorkspace,
+    loadError,
+    saveError,
+    saving,
+    conflict,
+    retrySave,
+    flushWorkspace,
+  } = useWorkspace(connection)
+  const cloudUpload = useCloudUpload(connection, flushWorkspace)
   const update: UpdateWorkspace = useCallback(
     (updater) => {
       setWorkspace((current) => (current ? updater(current) : current))
@@ -326,7 +345,7 @@ export default function App() {
         saving={saving}
         saveError={saveError}
         retrySave={retrySave}
-        onImport={setWorkspace}
+        conflict={conflict}
         cloudConnection={connection}
         connectionError={connectionError}
         cloudUpload={cloudUpload}

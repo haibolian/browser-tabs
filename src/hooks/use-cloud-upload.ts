@@ -5,16 +5,18 @@ import {
   acknowledgeCloudUpload,
   createWorkspaceBackup,
   loadCloudUpload,
-  saveWorkspace,
+  queueManualBackup,
   subscribeCloudUploads,
 } from '@/lib/storage'
-import type { Workspace } from '@/lib/workspace'
 
 const disconnected: CloudUploadState = { phase: 'idle', lastUpload: null, error: null }
 const getDisconnected = () => disconnected
 const noSubscription = () => () => {}
 
-export function useCloudUpload(connection: CloudConnection | null) {
+export function useCloudUpload(
+  connection: CloudConnection | null,
+  flushWorkspace: () => Promise<void>,
+) {
   const uploader = useMemo(() => {
     if (!connection) return null
     const target = cloudUploadTarget(connection)
@@ -54,9 +56,10 @@ export function useCloudUpload(connection: CloudConnection | null) {
   return {
     state,
     retry: () => uploader?.flush(),
-    uploadNow: async (workspace: Workspace) => {
+    uploadNow: async () => {
       if (!connection || !uploader) throw new Error('请先使用 GitHub 登录')
-      await saveWorkspace(workspace, cloudUploadTarget(connection), 'manual')
+      await flushWorkspace()
+      await queueManualBackup(cloudUploadTarget(connection))
       uploader.flush()
     },
   }

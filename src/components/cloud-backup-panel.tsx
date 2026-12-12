@@ -16,16 +16,13 @@ import { importWorkspace } from '@/lib/storage'
 import type { CloudUpload } from '@/hooks/use-cloud-upload'
 import { CloudUploadStatus } from '@/components/cloud-upload-status'
 import type { ImportedBackup } from '@/lib/infinity-backup'
-import type { Workspace } from '@/lib/workspace'
 
 export function CloudBackupPanel({
-  workspace,
   onRestore,
   connection,
   connectionError,
   cloudUpload,
 }: {
-  workspace: Workspace
   onRestore: (backup: ImportedBackup) => void
   connection: CloudConnection | null
   connectionError: string | null
@@ -116,7 +113,7 @@ export function CloudBackupPanel({
               disabled={disabled || cloudUpload.state.phase === 'uploading'}
               onClick={() =>
                 void run(async () => {
-                  await cloudUpload.uploadNow(workspace)
+                  await cloudUpload.uploadNow()
                 })
               }
             >

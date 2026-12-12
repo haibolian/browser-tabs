@@ -14,9 +14,10 @@ import {
   type Workspace,
   type UpdateWorkspace,
 } from '@/lib/workspace'
-import { folderAppearanceStyle } from '@/lib/icon-appearance'
-import type { GridPositions } from '@/lib/desktop-layout'
-import { IconGrid, type DesktopWidget } from './icon-grid'
+import { folderAppearanceStyle, gridSpacing } from '@/lib/icon-appearance'
+import { restoreItem } from '@/lib/workspace-layouts'
+import type { DesktopLayoutAction, GridPositions } from '@/lib/desktop-layout'
+import { IconGrid, type DesktopWidget, type ReadDesktopLayout } from './icon-grid'
 import { ShortcutEditor } from './shortcut-editor'
 import { FolderEditor } from './folder-editor'
 import { ShortcutDnd } from './shortcut-dnd'
@@ -25,7 +26,7 @@ import { FolderDialogContent } from './folder-dialog'
 export type ShortcutCommands = {
   addShortcut: () => void
   newFolder: () => void
-  arrange: () => void
+  arrange: (action: DesktopLayoutAction) => void
 }
 
 type EditorState =
@@ -44,7 +45,11 @@ export function Shortcuts({
   widgets: DesktopWidget[]
   commandsRef: RefObject<ShortcutCommands | null>
 }) {
-  const arrangeRef = useRef<(() => void) | null>(null)
+  const arrangeRef = useRef<ReadDesktopLayout | null>(null)
+  const { size, maxWidth } = workspace.settings.icons
+  const { rowStep, labelHeight } = gridSpacing(workspace.settings.icons)
+  // 组件至少占两行，另留出名称、视口内边距和分页栏。
+  const minHeight = size + (widgets.length ? rowStep : 0) + labelHeight + 16 + 36
   const [folderId, setFolderId] = useState<string | null>(null)
   const [folderOpen, setFolderOpen] = useState(false)
   const closeFolder = useCallback(() => setFolderOpen(false), [])
@@ -54,9 +59,31 @@ export function Shortcuts({
     () => ({
       addShortcut: () => setEditor({ kind: 'shortcut', item: null, parentId: null }),
       newFolder: () => setEditor({ kind: 'folder', item: null }),
-      arrange: () => arrangeRef.current?.(),
+      arrange: (action) => {
+        const layout = arrangeRef.current?.(action)
+        if (!layout) return
+        const previous = workspace.gridLayouts.desktop
+        const desktop = {
+          ...(action === 'compact' ? previous : {}),
+          [layout.key]: layout.positions,
+        }
+        update((state) => ({ ...state, gridLayouts: { ...state.gridLayouts, desktop } }))
+        toast(action === 'compact' ? '桌面已整理' : '已清除其他尺寸的桌面布局', {
+          action: {
+            label: '撤销',
+            onClick: () =>
+              update((state) => {
+                if (state.gridLayouts.desktop !== desktop) return state
+                const gridLayouts = { ...state.gridLayouts }
+                if (previous) gridLayouts.desktop = previous
+                else delete gridLayouts.desktop
+                return { ...state, gridLayouts }
+              }),
+          },
+        })
+      },
     }),
-    [],
+    [update, workspace.gridLayouts.desktop],
   )
   const folder = workspace.items.find(
     (item): item is Folder => item.id === folderId && item.kind === 'folder',
@@ -85,7 +112,7 @@ export function Shortcuts({
       {
         action: {
           label: '撤销',
-          onClick: () => update((state) => ({ ...state, items: [...state.items, item] })),
+          onClick: () => update((state) => restoreItem(state, workspace, item)),
         },
       },
     )
@@ -107,11 +134,10 @@ export function Shortcuts({
     },
   }
 
-  function saveLayout(gridId: string, key: string, positions: GridPositions, moved = false) {
+  function saveLayout(gridId: string, key: string, positions: GridPositions) {
     update((state) => {
-      if (!moved && state.gridLayouts[gridId]?.[key]) return state
       const next = withLayout(state, gridId, key, positions)
-      if (!moved || gridId === 'desktop') return next
+      if (gridId === 'desktop') return next
       return {
         ...next,
         items: next.items.map((item) =>
@@ -153,7 +179,7 @@ export function Shortcuts({
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.25, duration: 0.5 }}
         className="mx-auto flex min-h-0 w-full flex-1 flex-col"
-        style={{ maxWidth: workspace.settings.icons.maxWidth }}
+        style={{ maxWidth, minHeight }}
         aria-label="网站与小组件"
       >
         <IconGrid
@@ -161,9 +187,7 @@ export function Shortcuts({
           items={workspace.items}
           widgets={widgets}
           arrangeRef={arrangeRef}
-          onPositionsChange={(key, positions, moved) =>
-            saveLayout('desktop', key, positions, moved)
-          }
+          onPositionsChange={(key, positions) => saveLayout('desktop', key, positions)}
           onWidgetSizeChange={(key, size, layoutKey, positions) =>
             update((state) => ({
               ...withLayout(state, 'desktop', layoutKey, positions),
@@ -208,8 +232,8 @@ export function Shortcuts({
                 {...handlers}
                 items={folder.items}
                 folderId={folder.id}
-                onPositionsChange={(key, positions, moved) =>
-                  saveLayout(`folder:${folder.id}`, key, positions, moved)
+                onPositionsChange={(key, positions) =>
+                  saveLayout(`folder:${folder.id}`, key, positions)
                 }
                 onAdd={() => setEditor({ kind: 'shortcut', item: null, parentId: folder.id })}
                 onIconSizeChange={(id, size, key, positions) =>

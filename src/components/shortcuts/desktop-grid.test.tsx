@@ -1,16 +1,43 @@
 // @vitest-environment jsdom
-import { useState } from 'react'
+import { createRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { toast, type Action } from 'sonner'
 import { DesktopGrid } from './desktop-grid'
 import { ShortcutDnd } from './shortcut-dnd'
+import { Shortcuts, type ShortcutCommands } from './shortcuts'
+import { useWorkspace } from '@/hooks/use-workspace'
+import { CLOUD_SERVER_URL } from '@/lib/cloud-server'
+import { cloudUploadTarget, type CloudConnection } from '@/lib/cloud-api'
+import { loadWorkspace, saveWorkspace } from '@/lib/storage'
 import { createWorkspace, findShortcut, type Workspace } from '@/lib/workspace'
+
+vi.mock('@/lib/storage', () => ({
+  loadWorkspace: vi.fn(),
+  saveWorkspace: vi.fn(),
+  subscribeWorkspace: () => () => {},
+}))
+vi.mock('sonner', () => ({ toast: vi.fn() }))
+
+let resizeViewport: (width: number, height: number) => void
 
 beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
+      callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+      observe(node: Element) {
+        if (node.classList.contains('slot-viewport')) {
+          resizeViewport = (width, height) =>
+            this.callback(
+              [{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry],
+              this,
+            )
+        }
+      }
       unobserve() {}
       disconnect() {}
     },
@@ -45,8 +72,124 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+const connection: CloudConnection = {
+  baseUrl: CLOUD_SERVER_URL,
+  session: {
+    token: 'session',
+    expiresAt: Date.now() + 60_000,
+    user: { id: 'user', githubId: '123', login: 'test' },
+  },
+}
+
+async function renderSavedDesktop(saved: Workspace) {
+  const commands = createRef<ShortcutCommands>()
+  vi.mocked(loadWorkspace).mockResolvedValue({ workspace: saved, revision: 1 })
+  vi.mocked(saveWorkspace).mockImplementation(async (workspace, _, base) => ({
+    workspace,
+    revision: base.revision + 1,
+  }))
+  function Desktop() {
+    const { workspace, setWorkspace } = useWorkspace(connection)
+    if (!workspace) return null
+    return (
+      <Shortcuts
+        workspace={workspace}
+        update={(edit) => setWorkspace((current) => current && edit(current))}
+        commandsRef={commands}
+        widgets={[]}
+      />
+    )
+  }
+  vi.useFakeTimers()
+  await act(async () => {
+    render(<Desktop />)
+  })
+  return commands
+}
+
+it('连续改变宽高、停顿、还原均不保存；整理后继续缩放只保存整理时的网格', async () => {
+  const saved = createWorkspace()
+  saved.settings.showWidgets = false
+  saved.gridLayouts.desktop = { '8x4': { github: { column: 7, row: 3 } } }
+  const commands = await renderSavedDesktop(saved)
+  const grid = screen.getByLabelText('桌面图标与小组件')
+  const resize = async (width: number, height: number) => {
+    act(() => resizeViewport(width, height))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32)
+    })
+    return grid.dataset.layoutKey!
+  }
+  const github = () => grid.querySelector<HTMLElement>('[data-grid-id="github"]')?.style.translate
+  expect(await resize(720, 360)).toBe('8x4')
+  expect(github()).toBe('630px 270px')
+  const grids = new Set<string>()
+  for (let i = 0; i < 18; i++) grids.add(await resize(714 - i * 30, 400 - i * 15))
+  expect(grids.size).toBeGreaterThan(6)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000)
+    window.dispatchEvent(new Event('pagehide'))
+  })
+  expect(await resize(0, 0)).toBe('1x1')
+  expect(await resize(720, 360)).toBe('8x4')
+  expect(github()).toBe('630px 270px')
+  expect(saveWorkspace).not.toHaveBeenCalled()
+  expect(await resize(450, 270)).toBe('5x3')
+  act(() => commands.current!.arrange('compact'))
+  await resize(680, 460)
+  await resize(720, 360)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(saveWorkspace).toHaveBeenCalledTimes(1)
+  const [snapshot, target] = vi.mocked(saveWorkspace).mock.calls[0]
+  expect(target).toBe(cloudUploadTarget(connection))
+  expect(snapshot.gridLayouts.desktop).toEqual({
+    ...saved.gridLayouts.desktop,
+    '5x3': expect.objectContaining({ github: { column: 0, row: 0 } }),
+  })
+})
+
+it('仅保留当前布局可清除旧缩放记录，撤销后恢复全部原坐标', async () => {
+  const saved = createWorkspace()
+  saved.settings.showWidgets = false
+  saved.gridLayouts = {
+    desktop: {
+      '8x4': { github: { column: 7, row: 3 } },
+      '4x2': { github: { column: 3, row: 1 } },
+      '1x1': { github: { column: 0, row: 12 } },
+    },
+    'folder:tools': { '3x2': { mdn: { column: 0, row: 0 } } },
+  }
+  const commands = await renderSavedDesktop(saved)
+  act(() => commands.current!.arrange('keep-current'))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  const [snapshot] = vi.mocked(saveWorkspace).mock.calls[0]
+  expect(snapshot.gridLayouts.desktop).toEqual({
+    '4x2': expect.objectContaining({ github: { column: 3, row: 1 } }),
+  })
+  expect(Object.keys(snapshot.gridLayouts.desktop['4x2'])).toHaveLength(saved.items.length)
+  expect(snapshot.gridLayouts['folder:tools']).toEqual(saved.gridLayouts['folder:tools'])
+  const action = vi.mocked(toast).mock.calls[0][1]?.action as Action
+  render(<button onClick={action.onClick}>{action.label}</button>)
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  expect(saveWorkspace).toHaveBeenLastCalledWith(
+    saved,
+    cloudUploadTarget(connection),
+    expect.objectContaining({ revision: 2 }),
+    undefined,
+  )
 })
 
 function Grid() {

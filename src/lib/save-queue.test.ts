@@ -43,7 +43,10 @@ it('慢写入期间只保留最新修改，离开页面时 flush 等待所有写
   finish()
   await flushing
   expect(write.mock.calls).toEqual([[1], [3]])
-  expect(saved.mock.calls).toEqual([[1], [3]])
+  expect(saved.mock.calls).toEqual([
+    [1, undefined],
+    [3, undefined],
+  ])
 })
 
 it('失败快照保留供重试，重试前的新编辑替换旧快照', async () => {

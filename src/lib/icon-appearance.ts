@@ -23,6 +23,12 @@ export const iconAppearanceSchema = z.object({
 
 export type IconAppearance = z.infer<typeof iconAppearanceSchema>
 
+export function gridSpacing(icons: IconAppearance) {
+  const labelHeight = icons.showName ? icons.nameSize * 1.1 + 6 : 0
+  const gapY = Math.max(icons.gapY, labelHeight ? Math.ceil(labelHeight) + 2 : 0)
+  return { labelHeight, gapY, rowStep: icons.size + gapY }
+}
+
 export const iconColors = [
   '#1681ff',
   '#fbbe23',
@@ -47,7 +53,7 @@ export function iconAppearanceStyle(settings: IconAppearance): CSSProperties {
       settings.shape === 'circle' ? '50%' : `${(settings.radius / settings.size) * 100}%`,
     '--site-icon-opacity': settings.opacity,
     '--site-gap-x': `${settings.gapX}px`,
-    '--site-gap-y': `${settings.gapY}px`,
+    '--site-gap-y': `${gridSpacing(settings).gapY}px`,
     '--site-name-size': `${settings.nameSize}px`,
     '--site-name-display': settings.showName ? 'block' : 'none',
     '--site-name-color': settings.nameColor ?? 'var(--desktop-foreground)',

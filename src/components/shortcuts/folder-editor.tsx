@@ -42,14 +42,23 @@ export function FolderEditor({
               color: item?.color ?? '#82976d',
               items: item?.items ?? [],
             }
-            update((state) => ({
-              ...state,
-              items: item
-                ? state.items.map((entry) =>
+            try {
+              update((state) => {
+                if (!item) return { ...state, items: [...state.items, folder] }
+                const current = state.items.find((entry) => entry.id === item.id)
+                if (current?.kind !== 'folder' || current.title !== item.title)
+                  throw new Error('此分组已在其他标签页修改，请重新打开编辑器')
+                return {
+                  ...state,
+                  items: state.items.map((entry) =>
                     entry.id === item.id ? { ...entry, title: folder.title } : entry,
-                  )
-                : [...state.items, folder],
-            }))
+                  ),
+                }
+              })
+            } catch (error) {
+              setError(error instanceof Error ? error.message : '无法保存分组')
+              return
+            }
             toast(item ? '分组修改已保存' : '分组已创建')
             onClose()
           }}

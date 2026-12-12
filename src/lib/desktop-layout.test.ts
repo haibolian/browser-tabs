@@ -11,6 +11,7 @@ import {
   responsiveGridPositions,
 } from './desktop-layout'
 import { createWorkspace, workspaceSchema } from './workspace'
+import { gridSpacing, iconAppearanceSchema } from './icon-appearance'
 
 const entries = [
   { id: 'todo', columns: 2, rows: 2 },
@@ -148,6 +149,27 @@ describe('可定位的混合网格', () => {
 })
 
 describe('分页槽位与自适应布局', () => {
+  it.each([12, 16, 20])('名称字号 %i 时纵向零间距仍保留文字空间，隐藏后恢复原值', (nameSize) => {
+    const icons = iconAppearanceSchema.parse({ nameSize, gapY: 0 })
+    const { rowStep, gapY, labelHeight } = gridSpacing(icons)
+    expect(rowStep).toBeGreaterThanOrEqual(icons.size + 6 + nameSize * 1.1)
+    expect(
+      getGridTrackCount(icons.size + rowStep + labelHeight, icons.size, gapY, labelHeight),
+    ).toBe(2)
+    expect(gridSpacing({ ...icons, showName: false }).rowStep).toBe(icons.size)
+    expect(icons.gapY).toBe(0)
+  })
+
+  it('选择参照布局时同时考虑列数和行数，等距时不受存档键顺序影响', () => {
+    const small = { '9x1': { a: { column: 3, row: 6 } } }
+    const large = { '10x7': { a: { column: 8, row: 4 } } }
+    expect(responsiveGridPositions({ ...small, ...large }, 9, 7).a).toEqual({ column: 8, row: 4 })
+    const other = { '10x5': { a: { column: 2, row: 1 } } }
+    expect(responsiveGridPositions({ ...other, ...large }, 10, 6)).toEqual(
+      responsiveGridPositions({ ...large, ...other }, 10, 6),
+    )
+  })
+
   it('窄屏移动后恢复原有宽屏布局，旧坐标不被覆盖', () => {
     const wide = arrangeDesktop(entries, { todo: { column: 10, row: 0 } }, 12, undefined, 4)
     const original = positionsFromLayout(wide)

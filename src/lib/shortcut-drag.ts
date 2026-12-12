@@ -5,7 +5,6 @@ import {
   responsiveGridPositions,
   widgetSizePresets,
   type GridPosition,
-  type GridEntry,
 } from './desktop-layout'
 import {
   createId,
@@ -33,6 +32,39 @@ export type ItemDrop = {
 
 export type FolderOrderDrop = { kind: 'order'; folderId: string; index: number }
 export type ShortcutDrop = GridDrop | ItemDrop | FolderOrderDrop
+
+// 显示、拖动和建组必须以同一次排布的实际落点为准，不能直接写入未经避让的投影坐标。
+export function desktopGridLayout(
+  state: Workspace,
+  columns: number,
+  rows: number,
+  items = state.items,
+  widgets: { id: string; sizeKey: keyof Workspace['widgetSizes'] }[] = state.settings.showWidgets
+    ? [
+        { id: 'widget:todo', sizeKey: 'todo' },
+        { id: 'widget:notes', sizeKey: 'notes' },
+      ]
+    : [],
+) {
+  const sizes = new Map<string, { columns: number; rows: number }>()
+  for (const { id, sizeKey } of widgets)
+    sizes.set(
+      id,
+      widgetSizePresets.find((entry) => entry.id === state.widgetSizes[sizeKey])!,
+    )
+  for (const item of items) sizes.set(item.id, getIconSize(item.id, item.kind, state.iconSizes))
+  const entries = getDesktopOrder(state.desktopOrder, [...sizes.keys()]).map((id) => {
+    const size = sizes.get(id)!
+    return { id, columns: size.columns, rows: size.rows }
+  })
+  const saved = responsiveGridPositions(
+    state.gridLayouts.desktop ?? {},
+    columns,
+    rows,
+    state.desktopPositions,
+  )
+  return arrangeDesktop(entries, saved, columns, undefined, rows)
+}
 
 export function compactFolderLayout(ids: string[], columns: number) {
   return ids.map((id, index) => ({
@@ -76,22 +108,18 @@ export function dropShortcut(state: Workspace, id: string, target: ShortcutDrop)
       .filter((item) => item.id !== id)
       .map((item) => (item.id === other.id ? folder : item))
     const profiles = { ...state.gridLayouts.desktop }
-    if (!profiles[target.fallback.layoutKey]) {
-      const [columns, rows] = target.fallback.layoutKey.split('x').map(Number)
-      profiles[target.fallback.layoutKey] = responsiveGridPositions(
-        profiles,
-        columns,
-        rows,
-        state.desktopPositions,
-      )
-    }
+    const { layoutKey } = target.fallback
+    const [columns, rows] = layoutKey.split('x').map(Number)
+    const current = positionsFromLayout(desktopGridLayout(state, columns, rows))
+    if (!profiles[layoutKey]?.[other.id]) current[other.id] = target.fallback.position
+    profiles[layoutKey] = current
     const desktopLayouts = Object.fromEntries(
       Object.entries(profiles).map(([key, positions]) => {
         const next = { ...positions }
-        const position = next[other.id] ?? target.fallback.position
+        const position = next[other.id]
         delete next[id]
         delete next[other.id]
-        next[folder.id] = position
+        if (position) next[folder.id] = position
         return [key, next]
       }),
     )
@@ -130,30 +158,18 @@ export function dropShortcut(state: Workspace, id: string, target: ShortcutDrop)
   if (target.kind !== 'grid') return state
   const items = source ? moveShortcut(state.items, id, null) : state.items
   const [columns, rows] = target.layoutKey.split('x').map(Number)
-  const widgets = state.settings.showWidgets
-    ? (['todo', 'notes'] as const).map((key) => ({
-        ...widgetSizePresets.find((size) => size.id === state.widgetSizes[key])!,
-        id: `widget:${key}`,
-      }))
-    : []
-  const order = getDesktopOrder(state.desktopOrder, [
-    ...widgets.map((item) => item.id),
-    ...items.map((item) => item.id),
-  ])
-  const entries: GridEntry[] = order.map((entryId) => {
-    const widget = widgets.find((item) => item.id === entryId)
-    if (widget) return widget
-    const item = items.find((item) => item.id === entryId)!
-    return { ...getIconSize(item.id, item.kind, state.iconSizes), id: entryId }
-  })
-  const saved = responsiveGridPositions(
-    state.gridLayouts.desktop ?? {},
-    columns,
-    rows,
-    state.desktopPositions,
-  )
+  const layout = desktopGridLayout(state, columns, rows)
+  const entries = source
+    ? [...layout, { ...getIconSize(id, 'shortcut', state.iconSizes), id }]
+    : layout
   const positions = positionsFromLayout(
-    arrangeDesktop(entries, { ...saved, [id]: target.position }, columns, id, rows),
+    arrangeDesktop(
+      entries,
+      { ...positionsFromLayout(layout), [id]: target.position },
+      columns,
+      id,
+      rows,
+    ),
   )
   return {
     ...state,

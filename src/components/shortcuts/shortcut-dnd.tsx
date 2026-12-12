@@ -13,7 +13,7 @@ import {
 } from '@dnd-kit/core'
 import type { Workspace, UpdateWorkspace } from '@/lib/workspace'
 import { dropShortcut } from '@/lib/shortcut-drag'
-import { folderAppearanceStyle, iconAppearanceStyle } from '@/lib/icon-appearance'
+import { folderAppearanceStyle, gridSpacing, iconAppearanceStyle } from '@/lib/icon-appearance'
 import { ItemVisual } from './site-tile'
 import { getIconSize } from '@/lib/desktop-layout'
 import {
@@ -68,7 +68,7 @@ export function ShortcutDnd({
     [],
   )
   const stepX = workspace.settings.icons.size + workspace.settings.icons.gapX
-  const stepY = workspace.settings.icons.size + workspace.settings.icons.gapY
+  const stepY = gridSpacing(workspace.settings.icons).rowStep
   const keyboardCoordinates: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
     const delta = {
       ArrowRight: [stepX, 0],

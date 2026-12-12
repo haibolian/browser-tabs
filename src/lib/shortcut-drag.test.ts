@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { compactFolderLayout, dropShortcut, type GridDrop } from './shortcut-drag'
+import {
+  compactFolderLayout,
+  desktopGridLayout,
+  dropShortcut,
+  type GridDrop,
+} from './shortcut-drag'
 import { createWorkspace, findShortcut, workspaceSchema, type Folder } from './workspace'
 import {
   arrangeDesktop,
@@ -28,6 +33,33 @@ const folder = (state: ReturnType<typeof createWorkspace>, id = 'tools') =>
   state.items.find((item) => item.id === id && item.kind === 'folder') as Folder
 
 describe('分组拖拽', () => {
+  it('未保存过的网格中首次拖动只移动目标，不让其他图标重新补位', () => {
+    const state = createWorkspace()
+    const before = positionsFromLayout(desktopGridLayout(state, 8, 4))
+    const moved = dropShortcut(state, 'github', desktop)
+    const expected = { ...before, github: desktop.position }
+    expect(moved.gridLayouts.desktop).toEqual({ '8x4': expected })
+    expect(positionsFromLayout(desktopGridLayout(moved, 8, 4))).toEqual(expected)
+    expect(state.gridLayouts).toEqual({})
+  })
+
+  it('窗口缩窄后在发生过避让的位置建组，保存的是实际显示位置', () => {
+    const state = createWorkspace()
+    const wide = { github: { column: 11, row: 0 }, figma: { column: 10, row: 0 } }
+    state.gridLayouts.desktop = { '12x5': wide }
+    const visible = positionsFromLayout(desktopGridLayout(state, 8, 4))
+    const next = dropShortcut(state, 'notion', {
+      kind: 'shortcut',
+      itemId: 'figma',
+      fallback: { ...desktop, position: visible.figma },
+    })
+    const group = next.items.find((item) => item.kind === 'folder' && item.id !== 'tools')!
+    expect(next.gridLayouts.desktop['8x4'][group.id]).toEqual(visible.figma)
+    expect(next.gridLayouts.desktop['12x5'][group.id]).toEqual(wide.figma)
+    expect(next.gridLayouts.desktop['8x4'].github).toEqual(visible.github)
+    expect(Object.keys(next.gridLayouts.desktop)).toHaveLength(2)
+  })
+
   it('桌面图标移入弹窗指定位置，原图标只保留一份', () => {
     const state = createWorkspace()
     const next = dropShortcut(state, 'github', folderDrop)

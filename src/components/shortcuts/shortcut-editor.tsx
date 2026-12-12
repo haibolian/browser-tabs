@@ -13,10 +13,12 @@ import {
 } from '@/components/ui/select'
 import { useSiteDetails } from '@/hooks/use-site-details'
 import { initialIconText, readIconImage } from '@/lib/icon-appearance'
+import { sameWorkspaceValue } from '@/lib/workspace-merge'
 import type { SiteMetadata } from '@/lib/site-metadata'
 import {
   colors,
   createId,
+  findShortcut,
   normalizeUrl,
   upsertShortcut,
   type Shortcut,
@@ -93,6 +95,9 @@ export function ShortcutEditor({
   const [uploadError, setUploadError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [failedImage, setFailedImage] = useState<string | null>(null)
+  function imageStatus(url: string, loaded: boolean) {
+    setFailedImage((failed) => (!loaded ? url : failed === url ? null : failed))
+  }
   const [imageRevision, setImageRevision] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const manualTitle = useRef(!!item)
@@ -185,7 +190,17 @@ export function ShortcutEditor({
         iconTextColor: textColor,
         iconBackground: background,
       }
-      update((state) => ({ ...state, items: upsertShortcut(state.items, shortcut, parentId) }))
+      update((state) => {
+        if (item) {
+          const current = findShortcut(state.items, item.id)
+          const parent = state.items.find(
+            (entry) => entry.kind === 'folder' && entry.items.some((child) => child.id === item.id),
+          )
+          if (!sameWorkspaceValue(current, item) || (parent?.id ?? null) !== initialParentId)
+            throw new Error('此网站已在其他标签页修改，请重新打开编辑器')
+        }
+        return { ...state, items: upsertShortcut(state.items, shortcut, parentId) }
+      })
       toast(item ? '图标修改已保存' : '网站已添加')
       onClose()
     } catch (error) {
@@ -278,9 +293,9 @@ export function ShortcutEditor({
                   onSelect={() => select('current')}
                 >
                   <SiteIcon
-                    imageKey={imageRevision}
+                    imageKey={favicon === originalImage ? imageRevision : 0}
                     site={{ ...item, iconBackground: background }}
-                    onImageError={() => setFailedImage(originalImage)}
+                    onImageStatus={imageStatus}
                   />
                 </IconOption>
               )}
@@ -293,7 +308,7 @@ export function ShortcutEditor({
                   <SiteIcon
                     imageKey={imageRevision}
                     site={{ ...preview, iconSource: 'site', favicon }}
-                    onImageError={() => setFailedImage(favicon)}
+                    onImageStatus={imageStatus}
                   />
                 </IconOption>
               )}

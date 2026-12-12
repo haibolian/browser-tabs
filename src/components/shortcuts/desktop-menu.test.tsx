@@ -36,7 +36,7 @@ function DesktopFlow() {
           <div tabIndex={0} data-testid="grid">
             桌面空白
           </div>
-          <input aria-label="搜索内容" />
+          <input aria-label="添加待办" />
         </div>
       </DesktopMenu>
       <SettingsDialog
@@ -44,7 +44,6 @@ function DesktopFlow() {
         onOpenChange={setSettings}
         workspace={workspace}
         update={update}
-        onImport={() => {}}
         imageUrl={null}
         resolvedTheme="light"
         onArrangeDesktop={() => {}}
@@ -113,7 +112,7 @@ describe('桌面右键的完整操作流程', () => {
 
   it('输入框右键不触发桌面菜单', () => {
     render(<DesktopFlow />)
-    fireEvent.contextMenu(screen.getByRole('textbox', { name: '搜索内容' }))
+    fireEvent.contextMenu(screen.getByRole('textbox', { name: '添加待办' }))
     expect(screen.queryByRole('menu')).toBeNull()
   })
 })

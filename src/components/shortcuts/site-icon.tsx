@@ -1,11 +1,51 @@
 import { ImageOff } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Shortcut } from '@/lib/workspace'
+import { getSiteIcon, subscribeSiteIcon } from '@/lib/site-icon-cache'
 import { cn } from '@/lib/utils'
 import { presetIconComponents } from './preset-icons'
 
-function IconImage({ url, onError }: { url: string; onError?: () => void }) {
+type ImageStatus = (url: string, loaded: boolean) => void
+
+function IconImage({
+  url,
+  refresh,
+  onStatus,
+}: {
+  url: string
+  refresh: boolean
+  onStatus?: ImageStatus
+}) {
   const [failed, setFailed] = useState(false)
+  const [retries, setRetries] = useState(0)
+  const remote = /^https?:\/\//i.test(url)
+  const [src, setSrc] = useState(remote ? undefined : url)
+  useEffect(() => {
+    if (!failed || !remote) return
+    const retry = () => setRetries((count) => count + 1)
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [failed, remote])
+  useEffect(() => {
+    if (!remote) return
+    let active = true
+    let objectUrl: string | undefined
+    const show = (source: Blob | string) => {
+      if (!active) return
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      objectUrl = typeof source === 'string' ? undefined : URL.createObjectURL(source)
+      setSrc(typeof source === 'string' ? source : objectUrl)
+      setFailed(false)
+    }
+    const unsubscribe = refresh ? undefined : subscribeSiteIcon(url, show)
+    void getSiteIcon(url, refresh && retries === 0).then(show)
+    return () => {
+      active = false
+      unsubscribe?.()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [remote, url, refresh, retries])
+  if (!src) return null
   if (failed)
     return (
       <span className="icon-image-error" title="图标加载失败" aria-label="图标加载失败">
@@ -14,15 +54,20 @@ function IconImage({ url, onError }: { url: string; onError?: () => void }) {
     )
   return (
     <img
-      src={url}
+      src={src}
       alt=""
       draggable={false}
       referrerPolicy="no-referrer"
       decoding="async"
       className="site-icon-image"
+      onLoad={() => onStatus?.(url, true)}
       onError={() => {
+        if (remote && src !== url) {
+          setSrc(url)
+          return
+        }
         setFailed(true)
-        onError?.()
+        onStatus?.(url, false)
       }}
     />
   )
@@ -74,13 +119,13 @@ export function SiteIcon({
   site,
   mini = false,
   className,
-  onImageError,
+  onImageStatus,
   imageKey = 0,
 }: {
   site: SiteIconData
   mini?: boolean
   className?: string
-  onImageError?: () => void
+  onImageStatus?: ImageStatus
   imageKey?: number
 }) {
   const Icon = site.icon === 'notion' ? null : presetIconComponents[site.icon]
@@ -109,7 +154,12 @@ export function SiteIcon({
         <TextIcon text={site.iconText ?? ''} />
       ) : !preset ? (
         image ? (
-          <IconImage key={`${imageKey}:${image}`} url={image} onError={onImageError} />
+          <IconImage
+            key={`${imageKey}:${image}`}
+            url={image}
+            refresh={imageKey > 0}
+            onStatus={onImageStatus}
+          />
         ) : (
           <span className="icon-image-error" title="尚未选择图片" aria-label="尚未选择图片">
             <ImageOff />

@@ -21,8 +21,10 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { WallpaperPanel } from '@/components/wallpaper-panel'
-import { exportWorkspace, importWorkspace } from '@/lib/storage'
+import { exportWorkspace, importWorkspace, loadImage, saveImage } from '@/lib/storage'
 import type { Settings, Workspace, UpdateWorkspace } from '@/lib/workspace'
+import type { DesktopLayoutAction } from '@/lib/desktop-layout'
+import { sameWorkspaceValue } from '@/lib/workspace-merge'
 import type { ColorMode, ResolvedTheme } from '@/lib/theme'
 import { IconSettings } from '@/components/shortcuts/icon-settings'
 import type { ImportedBackup } from '@/lib/infinity-backup'
@@ -36,7 +38,6 @@ export function SettingsDialog({
   onOpenChange,
   workspace,
   update,
-  onImport,
   imageUrl,
   resolvedTheme,
   onArrangeDesktop,
@@ -48,10 +49,9 @@ export function SettingsDialog({
   onOpenChange: (open: boolean) => void
   workspace: Workspace
   update: UpdateWorkspace
-  onImport: (workspace: Workspace) => void
   imageUrl: string | null
   resolvedTheme: ResolvedTheme
-  onArrangeDesktop: () => void
+  onArrangeDesktop: (action: DesktopLayoutAction) => void
   cloudConnection: CloudConnection | null
   connectionError: string | null
   cloudUpload: CloudUpload
@@ -59,6 +59,10 @@ export function SettingsDialog({
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [pendingImport, setPendingImport] = useState<ImportedBackup | null>(null)
+  function arrange(action: DesktopLayoutAction) {
+    onArrangeDesktop(action)
+    onOpenChange(false)
+  }
   const set = (
     key: keyof Pick<Settings, 'openInNewTab' | 'showSeconds' | 'showWidgets' | 'reducedMotion'>,
     value: boolean,
@@ -86,6 +90,46 @@ export function SettingsDialog({
       setPendingImport(await importWorkspace(await file.text(), workspace.settings))
     } catch (error) {
       toast.error(`导入失败：${error instanceof Error ? error.message : '文件格式不正确'}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function confirmImport() {
+    if (!pendingImport || busy) return
+    setBusy(true)
+    try {
+      const previous = workspace
+      const previousId = previous.settings.imageId
+      const previousImage = previousId ? await loadImage(previousId).catch(() => null) : null
+      if (pendingImport.image)
+        await saveImage(pendingImport.workspace.settings.imageId!, pendingImport.image)
+      update((current) => {
+        if (!sameWorkspaceValue(current, previous))
+          throw new Error('桌面内容已变化，请重新确认导入')
+        return pendingImport.workspace
+      })
+      setPendingImport(null)
+      onOpenChange(false)
+      toast('备份已导入', {
+        duration: 8000,
+        action: {
+          label: '撤销',
+          onClick: async () => {
+            try {
+              if (previousId && previousImage) await saveImage(previousId, previousImage)
+              update((current) => {
+                if (!sameWorkspaceValue(current, pendingImport.workspace))
+                  throw new Error('导入后桌面已修改，无法撤销')
+                return previous
+              })
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : '无法撤销导入')
+            }
+          },
+        },
+      })
+    } catch (error) {
+      toast.error(`导入失败：${error instanceof Error ? error.message : '无法保存备份'}`)
     } finally {
       setBusy(false)
     }
@@ -149,18 +193,18 @@ export function SettingsDialog({
                     />
                   </div>
                 ))}
-                <div className="flex items-center justify-between gap-5 border-t border-border pt-5">
-                  <span className="text-[13px]">整理桌面图标</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      onArrangeDesktop()
-                      onOpenChange(false)
-                    }}
-                  >
-                    整理
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+                  <span className="text-[13px]">桌面布局</span>
+                  <div className="flex gap-2">
+                    {Object.keys(workspace.gridLayouts.desktop ?? {}).length > 1 && (
+                      <Button variant="outline" size="sm" onClick={() => arrange('keep-current')}>
+                        仅保留当前布局
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => arrange('compact')}>
+                      整理桌面图标
+                    </Button>
+                  </div>
                 </div>
               </div>
             </TabsContent>
@@ -255,7 +299,6 @@ export function SettingsDialog({
                   }}
                 />
                 <CloudBackupPanel
-                  workspace={workspace}
                   onRestore={setPendingImport}
                   connection={cloudConnection}
                   connectionError={connectionError}
@@ -306,20 +349,7 @@ export function SettingsDialog({
             <Button variant="ghost" onClick={() => setPendingImport(null)}>
               取消
             </Button>
-            <Button
-              onClick={() => {
-                if (pendingImport) {
-                  const previous = workspace
-                  onImport(pendingImport.workspace)
-                  setPendingImport(null)
-                  onOpenChange(false)
-                  toast('备份已导入', {
-                    duration: 8000,
-                    action: { label: '撤销', onClick: () => onImport(previous) },
-                  })
-                }
-              }}
-            >
+            <Button disabled={busy} onClick={() => void confirmImport()}>
               导入并替换
             </Button>
           </div>

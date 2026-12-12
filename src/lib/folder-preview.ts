@@ -1,5 +1,5 @@
 import { iconSizePresets, type IconSize } from './desktop-layout'
-import type { IconAppearance } from './icon-appearance'
+import { gridSpacing, type IconAppearance } from './icon-appearance'
 
 export type FolderPreviewItem = {
   index: number
@@ -32,7 +32,8 @@ export function getFolderPreview(
   const contentWidth = width - padding * 2
   const contentHeight = height - padding * 2
   const nominalWidth = preset.columns * appearance.size + (preset.columns - 1) * appearance.gapX
-  const nominalHeight = preset.rows * appearance.size + (preset.rows - 1) * appearance.gapY
+  const nominalHeight =
+    preset.rows * appearance.size + (preset.rows - 1) * gridSpacing(appearance).gapY
   const slotSize = (boxWidth: number, boxHeight: number) =>
     Math.min(
       (boxWidth - padding * 2) / layout.columns,

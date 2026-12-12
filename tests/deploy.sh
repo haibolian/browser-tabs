@@ -38,6 +38,7 @@ printf '{"status":"ok"}\n'
 EOF
 cat > "$temporary/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
+if [[ $* == '-n -l systemctl restart blank-backup' ]]; then exit "${FAIL_SUDO:-0}"; fi
 [[ $1 == -n ]] || exit 2
 shift
 exec "$@"
@@ -82,6 +83,12 @@ deploy "$first"
 [[ -d $TEST_ROOT/releases/$first/node_modules && ! -e $TEST_ROOT/incoming/$first.tar.gz ]]
 
 upload "$second"
+if (( EUID != 0 )); then
+  if FAIL_SUDO=1 deploy "$second"; then echo 'Expected restart authorization to fail' >&2; exit 1; fi
+  [[ ! -e $TEST_ROOT/releases/$second ]]
+  [[ $(readlink -f "$TEST_ROOT/current") == "$TEST_ROOT/releases/$first" ]]
+  [[ $(wc -l < "$TEST_ROOT/restarts") == 1 ]]
+fi
 if FAIL_INSTALL=1 deploy "$second"; then echo 'Expected dependency installation to fail' >&2; exit 1; fi
 [[ $(readlink -f "$TEST_ROOT/current") == "$TEST_ROOT/releases/$first" ]]
 [[ $(wc -l < "$TEST_ROOT/restarts") == 1 ]]
@@ -103,4 +110,4 @@ deploy "$fifth"
 [[ $(readlink -f "$TEST_ROOT/current") == "$TEST_ROOT/releases/$fifth" ]]
 [[ -d $TEST_ROOT/releases/$first ]]
 
-echo 'Verified deployment: first release, dependency failure, health failure rollback, restart failure rollback, deployment lock and successful update.'
+echo 'Verified deployment: first release, restart authorization preflight for non-root users, dependency failure, health failure rollback, restart failure rollback, deployment lock and successful update.'

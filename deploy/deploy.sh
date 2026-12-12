@@ -15,6 +15,13 @@ current="$deploy_path/current"
 for command in node pnpm curl systemctl flock; do
   command -v "$command" > /dev/null || { printf 'Missing server command: %s\n' "$command" >&2; exit 1; }
 done
+if (( EUID != 0 )); then
+  command -v sudo > /dev/null || { echo 'Missing server command: sudo. See docs/github-actions.md for initialization.' >&2; exit 1; }
+  sudo -n -l systemctl restart blank-backup > /dev/null || {
+    echo 'Deployment user needs passwordless permission to restart blank-backup. See docs/github-actions.md.' >&2
+    exit 1
+  }
+fi
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) process.exit(1)'
 [[ $(systemctl show blank-backup --property=WorkingDirectory --value) == "$current" ]] || {
   echo 'Initialize the service following docs/github-actions.md before deploying.' >&2
@@ -67,7 +74,7 @@ else
     if restart && healthy; then
       echo 'Restored the previous application release.' >&2
     else
-      echo 'Previous application release also failed its health check; inspect journalctl -u blank-backup.' >&2
+      echo 'Previous application release could not restart or failed its health check; inspect journalctl -u blank-backup.' >&2
     fi
   fi
   exit 1

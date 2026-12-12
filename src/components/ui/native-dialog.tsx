@@ -8,12 +8,14 @@ export function NativeDialog({
   title,
   children,
   className,
+  closeOnOutsideClick = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
   children: ReactNode
   className?: string
+  closeOnOutsideClick?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -26,7 +28,7 @@ export function NativeDialog({
   return (
     <dialog
       ref={ref}
-      closedby="any"
+      closedby={closeOnOutsideClick ? 'any' : 'closerequest'}
       aria-labelledby={titleId}
       onClose={() => onOpenChange(false)}
       className={cn(

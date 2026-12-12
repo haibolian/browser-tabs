@@ -60,6 +60,8 @@ if [[ ! -e /etc/blank-backup.env ]]; then
 fi
 
 if [[ $deploy_user != root ]]; then
+  apt-get update
+  apt-get install -y sudo
   sudoers_file=$(mktemp)
   printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl restart blank-backup\n' "$deploy_user" > "$sudoers_file"
   visudo -cf "$sudoers_file"

@@ -139,6 +139,7 @@ export function MessageToasts({
       />
       <NativeDialog
         open={selected !== null}
+        closeOnOutsideClick={false}
         onOpenChange={(open) => {
           if (!open) setSelected(null)
         }}

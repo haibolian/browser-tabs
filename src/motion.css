@@ -1,0 +1,334 @@
+/* 只移动裁切视口内的网格，不移动占满 main 的 section，否则首帧会撑出纵向滚动条。 */
+.clock-section {
+  --entry-offset: -4px;
+  animation: desktop-entry var(--time-normal) var(--ease-out-soft);
+}
+.slot-viewport > .desktop-grid[data-folder='false'] {
+  --entry-offset: 6px;
+  animation: desktop-entry var(--time-grid) var(--ease-out-soft);
+}
+@keyframes desktop-entry {
+  from {
+    opacity: 0;
+    transform: translateY(var(--entry-offset));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.wallpaper-enter {
+  animation: fade-in var(--time-wallpaper) ease-in-out;
+}
+.desktop :is(.clock-section > div, .clock-seconds, .tile-label, .grid-pagination) {
+  transition:
+    color var(--time-wallpaper),
+    text-shadow var(--time-wallpaper);
+}
+
+/* 标题保留在原位，阴影与图标同步响应。 */
+.site-launch > .site-visual::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--site-icon-radius, 18px);
+  box-shadow: 0 12px 22px -10px #00000026;
+  opacity: 0;
+  pointer-events: none;
+}
+.site-launch > .site-visual::before,
+.desktop-grid .folder-icon,
+.site-launch > .site-visual > .site-icon {
+  transition:
+    transform var(--time-hover) var(--ease-settle),
+    opacity var(--time-hover),
+    background-color var(--time-normal);
+}
+@media (hover: hover) {
+  .desktop-grid[data-sorting='false'] .site-launch:hover > .site-visual::before,
+  .desktop-grid[data-sorting='false'] .folder-icon:has(> .folder-open:hover),
+  .desktop-grid[data-sorting='false'] .site-launch:hover > .site-visual > .site-icon {
+    transform: translateY(-3px) scale(1.05);
+  }
+  .site-launch:hover > .site-visual::before {
+    opacity: 1;
+  }
+}
+.desktop-grid[data-sorting='false'] .site-launch:active > .site-visual::before,
+.desktop-grid[data-sorting='false'] .folder-icon:has(> .folder-open:active),
+.desktop-grid[data-sorting='false'] .site-launch:active > .site-visual > .site-icon {
+  transform: scale(0.95);
+  transition-duration: var(--time-press);
+  transition-timing-function: ease-out;
+}
+.desktop-grid[data-sorting='true'] .folder-preview-item {
+  transition: translate var(--time-hover) var(--ease-settle);
+}
+.shortcut-drag-overlay,
+.desktop-widget[data-dragging='true'] > div {
+  scale: 1.06;
+  filter: drop-shadow(0 8px 10px #0002);
+  animation: lift var(--time-quick) var(--ease-settle);
+  transition:
+    opacity var(--time-quick),
+    scale var(--time-quick);
+}
+@keyframes lift {
+  from {
+    scale: 1;
+    filter: none;
+  }
+}
+.shortcut-drag-overlay[data-merging='true'] {
+  opacity: 0;
+  scale: 0.55;
+}
+.folder-accept .folder-icon {
+  scale: 1.05;
+  transition: scale var(--time-hover) var(--ease-settle);
+}
+.group-pending > .site-launch .site-icon {
+  transform: scale(0.88);
+}
+.group-ready {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  transition: background-color var(--time-quick);
+}
+.group-ready > .site-launch > .site-visual > .site-icon {
+  transform: translateX(-23%) scale(0.4);
+}
+.group-pair {
+  position: absolute;
+  left: 53%;
+  top: 30%;
+  width: 40%;
+  height: 40%;
+  animation: popup-in var(--time-quick) var(--ease-out-soft);
+}
+.leaving-tile {
+  pointer-events: none;
+}
+
+/* Radix 用不同的进入/退出动画名判断何时释放焦点与卸载 Portal。 */
+.dialog-overlay[data-state='open'] {
+  animation: fade-in var(--time-normal) ease-out;
+}
+.dialog-overlay[data-state='closed'] {
+  animation: fade-out var(--time-hover) ease-in forwards;
+}
+.dialog-content[data-state='open'] {
+  animation: popup-in var(--time-hover) var(--ease-out-soft);
+}
+.dialog-content[data-state='closed'] {
+  animation: popup-out var(--time-quick) ease-in forwards;
+}
+.dialog-content[data-position='right'][data-state='open'] {
+  animation: drawer-in var(--time-expand) var(--ease-out-soft);
+}
+.dialog-content[data-position='right'][data-state='closed'] {
+  animation: drawer-out var(--time-normal) ease-in forwards;
+}
+.dialog-content[data-origin][data-state='open'] {
+  animation: panel-open var(--time-expand) var(--ease-out-soft);
+}
+.dialog-content[data-origin][data-state='closed'] {
+  animation: panel-close var(--time-grid) ease-in forwards;
+}
+.dialog-content[data-state='closed'] {
+  pointer-events: none !important;
+}
+.dialog-content[data-origin='widget'][data-state='open'] > :not([hidden]),
+.dialog-content[data-origin='folder'][data-state='open'] > :is(.dialog-header, button),
+.dialog-content[data-origin='folder'][data-state='open'] .site-label {
+  animation: fade-in var(--time-hover) ease-out var(--time-press) backwards;
+}
+.dialog-content[data-origin='folder']:is([data-opening], [data-state='closed']) .slot-viewport {
+  overflow: visible;
+}
+.dialog-content[data-origin='folder'][data-state='open'][data-opening]
+  [data-thumbnail]
+  .site-visual {
+  animation: thumbnail-open var(--time-expand) var(--ease-out-soft);
+}
+.dialog-content[data-origin='folder'][data-state='closed'] [data-thumbnail] .site-visual {
+  animation: thumbnail-close var(--time-grid) ease-in forwards;
+}
+.menu-content {
+  transform-origin: var(--radix-popper-transform-origin, center);
+  --popup-scale: 0.96;
+}
+.menu-content[data-state='open'] {
+  animation: popup-in var(--time-quick) var(--ease-out-soft);
+}
+.menu-content[data-state='closed'] {
+  animation: fade-out var(--time-dismiss) ease-in forwards;
+}
+.menu-sub[data-side='right'] {
+  --menu-from: -4px;
+}
+.menu-sub[data-side='left'] {
+  --menu-from: 4px;
+}
+.menu-sub[data-state='open'] {
+  animation-name: submenu-in;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--popup-scale, 0.97));
+  }
+}
+@keyframes popup-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes panel-open {
+  from {
+    opacity: 0.45;
+    transform: var(--panel-from);
+  }
+}
+@keyframes panel-close {
+  to {
+    opacity: 0;
+    transform: var(--panel-from);
+  }
+}
+@keyframes thumbnail-open {
+  from {
+    transform: var(--thumbnail-from);
+  }
+}
+@keyframes thumbnail-close {
+  to {
+    transform: var(--thumbnail-from);
+  }
+}
+@keyframes submenu-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--menu-from, 0));
+  }
+}
+
+.tab-strip::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px auto 4px 0;
+  width: var(--tab-width, 0);
+  transform: translateX(var(--tab-x, 0));
+  background: var(--surface-raised);
+  box-shadow: 0 1px 3px #0001;
+  border-radius: 8px;
+}
+.tab-strip[data-sliding]::before {
+  transition:
+    transform var(--time-normal) var(--ease-out-soft),
+    width var(--time-normal) var(--ease-out-soft);
+}
+.switch-thumb {
+  transition: translate var(--time-normal) cubic-bezier(0.2, 0.88, 0.32, 1.18);
+}
+.check-mark path {
+  stroke-dasharray: 1;
+  animation: draw-check var(--time-normal) ease-out;
+}
+@keyframes draw-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.desktop-widget .todo-text {
+  font-size: 11px;
+}
+.todo-text::after {
+  content: attr(data-text) / '';
+  position: absolute;
+  white-space: pre;
+  overflow: hidden;
+  max-width: 100%;
+  pointer-events: none;
+  color: transparent;
+  top: 50%;
+  left: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--time-normal) ease-out;
+}
+.todo-text[data-done='true']::after {
+  transform: scaleX(1);
+}
+
+/* 同时响应系统设置和应用开关，不影响拖动跟手或静态状态提示。 */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
+  }
+}
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+}
+html[data-reduced-motion='true']
+  :is(.menu-content, .dialog-content, .dialog-overlay)[data-state='closed'] {
+  animation: none !important;
+}
+html[data-reduced-motion='true'] .site-launch > .site-visual::before,
+html[data-reduced-motion='true'] .folder-icon,
+html[data-reduced-motion='true'] .site-launch > .site-visual > .site-icon {
+  transform: none !important;
+}
+html[data-reduced-motion='true'] .group-ready > .site-launch > .site-visual > .site-icon {
+  transform: translateX(-23%) scale(0.4) !important;
+}
+html[data-reduced-motion='true']
+  :is(
+    .shortcut-drag-overlay,
+    .desktop-widget[data-dragging='true'] > div,
+    .folder-accept .folder-icon,
+    button[data-slot='button']:active
+  ) {
+  scale: none;
+}
+html[data-reduced-motion='true'] .group-pending::after {
+  border-style: dashed;
+}
+html[data-reduced-motion='true'] .group:hover .wallpaper-option {
+  translate: none;
+}

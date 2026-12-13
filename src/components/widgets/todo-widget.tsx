@@ -1,5 +1,6 @@
-import { useRef } from 'react'
-import { motion } from 'motion/react'
+import { useContext, useRef } from 'react'
+import { AnimatePresence, motion, MotionConfigContext, useIsPresent } from 'motion/react'
+import { duration, prefersReducedMotion } from '@/lib/motion'
 import {
   ArrowDownLeft,
   CheckCheck,
@@ -27,6 +28,22 @@ import { WidgetCard, WidgetHeader } from './widget-card'
 
 type TodoDraft = { text: string; setText: (value: string) => void }
 
+function TodoRow({ children, quiet }: { children: React.ReactNode; quiet: boolean }) {
+  const present = useIsPresent()
+  return (
+    <motion.div
+      inert={!present}
+      initial={quiet ? false : { opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      className={!present ? 'overflow-hidden' : undefined}
+      transition={{ duration: quiet ? 0 : duration.hover / 1000, ease: 'easeOut' }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 function TodoList({
   todos,
   draft: { text: draft, setText: setDraft },
@@ -39,6 +56,7 @@ function TodoList({
   expanded?: boolean
 }) {
   const listRef = useRef<HTMLDivElement>(null)
+  const quiet = useContext(MotionConfigContext).reducedMotion === 'always'
   const remaining = todos.filter((todo) => !todo.done).length
   const done = todos.length - remaining
 
@@ -48,12 +66,9 @@ function TodoList({
     update((state) => ({ ...state, todos: [...state.todos, todo] }))
     setDraft('')
     requestAnimationFrame(() => {
-      const reduceMotion =
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        document.documentElement.dataset.reducedMotion === 'true'
-      listRef.current?.scrollTo({
+      listRef.current?.scrollTo?.({
         top: listRef.current.scrollHeight,
-        behavior: reduceMotion ? 'auto' : 'smooth',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
       })
     })
   }
@@ -92,58 +107,67 @@ function TodoList({
           expanded ? 'max-h-[47dvh] min-h-36' : 'h-[66px] shrink-0',
         )}
       >
-        {todos.map((todo) => (
-          <div
-            key={todo.id}
-            className={cn(
-              'group flex items-center gap-2.5 rounded-lg px-1 transition-colors hover:bg-primary/3',
-              expanded ? 'min-h-11 py-1' : 'min-h-[33px]',
-            )}
-          >
-            <Checkbox
-              checked={todo.done}
-              onCheckedChange={(checked) => {
-                update((state) => ({
-                  ...state,
-                  todos: state.todos.map((item) =>
-                    item.id === todo.id ? { ...item, done: checked === true } : item,
-                  ),
-                }))
-              }}
-              aria-label={`完成待办：${todo.text}`}
-            />
-            <div className="relative min-w-0 flex-1">
-              <input
-                aria-label={`编辑待办：${todo.text}`}
+        <AnimatePresence initial={false}>
+          {todos.map((todo) => (
+            <TodoRow key={todo.id} quiet={quiet}>
+              <div
                 className={cn(
-                  'w-full border-0 bg-transparent py-1.5 text-xs outline-none transition-colors placeholder:text-muted-foreground',
-                  todo.done && 'text-muted-foreground line-through decoration-muted-foreground/40',
+                  'group flex items-center gap-2.5 rounded-lg px-1 transition-colors hover:bg-primary/3',
+                  expanded ? 'min-h-11 py-1' : 'min-h-[33px]',
                 )}
-                value={todo.text}
-                onChange={(event) =>
-                  update((state) => ({
-                    ...state,
-                    todos: state.todos.map((item) =>
-                      item.id === todo.id ? { ...item, text: event.target.value } : item,
-                    ),
-                  }))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing)
-                    document.getElementById(expanded ? 'todo-draft-dialog' : 'todo-draft')?.focus()
-                }}
-                placeholder="待办内容"
-              />
-            </div>
-            <button
-              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-all hover:bg-destructive/8 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-              aria-label={`删除待办：${todo.text}`}
-              onClick={() => removeTodo(todo)}
-            >
-              <X size={13} />
-            </button>
-          </div>
-        ))}
+              >
+                <Checkbox
+                  checked={todo.done}
+                  onCheckedChange={(checked) => {
+                    update((state) => ({
+                      ...state,
+                      todos: state.todos.map((item) =>
+                        item.id === todo.id ? { ...item, done: checked === true } : item,
+                      ),
+                    }))
+                  }}
+                  aria-label={`完成待办：${todo.text}`}
+                />
+                <div
+                  className="todo-text relative min-w-0 flex-1 text-xs"
+                  data-text={todo.text}
+                  data-done={todo.done}
+                >
+                  <input
+                    aria-label={`编辑待办：${todo.text}`}
+                    className={cn(
+                      'w-full border-0 bg-transparent py-1.5 text-xs outline-none transition-colors placeholder:text-muted-foreground',
+                      todo.done && 'text-muted-foreground',
+                    )}
+                    value={todo.text}
+                    onChange={(event) =>
+                      update((state) => ({
+                        ...state,
+                        todos: state.todos.map((item) =>
+                          item.id === todo.id ? { ...item, text: event.target.value } : item,
+                        ),
+                      }))
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                        document
+                          .getElementById(expanded ? 'todo-draft-dialog' : 'todo-draft')
+                          ?.focus()
+                    }}
+                    placeholder="待办内容"
+                  />
+                </div>
+                <button
+                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-all hover:bg-destructive/8 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  aria-label={`删除待办：${todo.text}`}
+                  onClick={() => removeTodo(todo)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </TodoRow>
+          ))}
+        </AnimatePresence>
         {todos.length === 0 && (
           <div className="todo-empty flex h-full min-h-32 flex-col items-center justify-center gap-2 py-5 text-muted-foreground">
             <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/6 text-primary/60">
@@ -192,7 +216,7 @@ function TodoList({
               className="block h-full rounded-full bg-primary/45"
               style={{ width: '100%', transformOrigin: 'left' }}
               animate={{ scaleX: todos.length ? done / todos.length : 0 }}
-              transition={{ type: 'spring', stiffness: 100, damping: 20 }}
+              transition={quiet ? { duration: 0 } : { type: 'spring', stiffness: 100, damping: 20 }}
             />
           </span>
           {done}/{todos.length}
@@ -299,7 +323,7 @@ export function TodoDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl" aria-describedby={undefined}>
+      <DialogContent originId="widget:todo" className="max-w-xl" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <CheckSquare2 size={21} className="text-primary" />

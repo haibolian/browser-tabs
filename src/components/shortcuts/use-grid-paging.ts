@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { duration, easeOut } from '@/lib/motion'
 
 const editing =
   'input, textarea, select, [contenteditable], [role="textbox"], [role="slider"], [role="listbox"], [role="menu"]'
 
 export function useGridPaging({
   grid,
+  quiet,
+  layoutKey,
   page,
   pageCount,
   folder,
@@ -12,6 +15,8 @@ export function useGridPaging({
   turnPage,
 }: {
   grid: RefObject<HTMLDivElement | null>
+  quiet: boolean
+  layoutKey: string
   page: number
   pageCount: number
   folder: boolean
@@ -19,26 +24,26 @@ export function useGridPaging({
   turnPage: (page: number) => void
 }) {
   const wheel = useRef({ last: -Infinity, distance: 0, consumed: false })
-  const previous = useRef(page)
+  const previous = useRef({ page, layoutKey })
   useLayoutEffect(() => {
-    const delta = page - previous.current
-    previous.current = page
-    if (
-      !delta ||
-      dragging ||
-      document.documentElement.dataset.reducedMotion === 'true' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    )
-      return
+    const delta = layoutKey === previous.current.layoutKey ? page - previous.current.page : 0
+    previous.current = { page, layoutKey }
+    if (!delta || dragging || quiet) return
     const animation = grid.current?.animate?.(
       [
         { opacity: 0.5, transform: `translateX(${Math.sign(delta) * 24}px)` },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: 160, easing: 'ease-out' },
+      { duration: duration.hover, easing: easeOut },
     )
-    return () => animation?.cancel()
-  }, [page, dragging, grid])
+    if (!animation) return
+    const cancel = () => animation.cancel()
+    window.addEventListener('resize', cancel, { once: true })
+    return () => {
+      window.removeEventListener('resize', cancel)
+      cancel()
+    }
+  }, [page, dragging, grid, layoutKey, quiet])
 
   useEffect(() => {
     if (pageCount <= 1) return

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { motion } from 'motion/react'
 
 export function Clock({ showSeconds }: { showSeconds: boolean }) {
   const [now, setNow] = useState(() => new Date())
@@ -11,12 +10,7 @@ export function Clock({ showSeconds }: { showSeconds: boolean }) {
   const hours = now.getHours().toString().padStart(2, '0')
   const minutes = now.getMinutes().toString().padStart(2, '0')
   return (
-    <motion.header
-      initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-      className="clock-section flex shrink-0 flex-col items-center pb-9 pt-0 text-center"
-    >
+    <header className="clock-section flex shrink-0 flex-col items-center pb-9 pt-0 text-center">
       <div
         className="clock-face relative flex items-center justify-center leading-[1.17] text-desktop-foreground"
         aria-label={`现在时间 ${hours}:${minutes}`}
@@ -35,6 +29,6 @@ export function Clock({ showSeconds }: { showSeconds: boolean }) {
         <span className="size-[3px] rounded-full bg-primary/30" />
         <span>{now.toLocaleDateString('zh-CN', { weekday: 'long' })}</span>
       </div>
-    </motion.header>
+    </header>
   )
 }

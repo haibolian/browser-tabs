@@ -1,5 +1,5 @@
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { Component, useCallback, useRef, useState, type ReactNode } from 'react'
+import { MotionConfig } from 'motion/react'
 import { CircleAlert, CloudOff, Feather } from 'lucide-react'
 import { Toaster } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -16,16 +16,10 @@ import { useCloudConnection } from '@/hooks/use-cloud-connection'
 import { useCloudUpload, type CloudUpload } from '@/hooks/use-cloud-upload'
 import { CloudUploadStatus } from '@/components/cloud-upload-status'
 import type { CloudConnection } from '@/lib/cloud-api'
-import {
-  createId,
-  wallpapers,
-  getWallpaperValue,
-  type Workspace,
-  type Note,
-  type UpdateWorkspace,
-} from '@/lib/workspace'
+import { createId, type Workspace, type Note, type UpdateWorkspace } from '@/lib/workspace'
 import { useTheme } from '@/hooks/use-theme'
-import { loadWallpaperImage } from '@/lib/storage'
+import { useWallpaper } from '@/hooks/use-wallpaper'
+import { useMotionPreference } from '@/hooks/use-motion-preference'
 import { cn } from '@/lib/utils'
 import { iconAppearanceStyle } from '@/lib/icon-appearance'
 import { PushNotifications } from '@/components/push-notifications'
@@ -46,41 +40,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
         </div>
       )
     return this.props.children
-  }
-}
-
-function useWallpaperImage(imageId: string | null) {
-  const [image, setImage] = useState<{ id: string; url: string; brightness: number } | null>(null)
-  const [error, setError] = useState<{ id: string; message: string } | null>(null)
-  useEffect(() => {
-    if (!imageId) return
-    let alive = true
-    let objectUrl: string | undefined
-    async function load() {
-      try {
-        const { blob, brightness } = await loadWallpaperImage(imageId!)
-        if (!alive) return
-        objectUrl = URL.createObjectURL(blob)
-        setImage({ id: imageId!, url: objectUrl, brightness })
-        setError(null)
-      } catch (error) {
-        if (alive)
-          setError({
-            id: imageId!,
-            message: error instanceof Error ? error.message : String(error),
-          })
-      }
-    }
-    void load()
-    return () => {
-      alive = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [imageId])
-  return {
-    imageUrl: image?.id === imageId ? image.url : null,
-    imageBrightness: image?.id === imageId ? image.brightness : null,
-    imageError: error?.id === imageId ? error.message : null,
   }
 }
 
@@ -116,14 +75,12 @@ function Desktop({
   const [draftNote, setDraftNote] = useState<Note | null>(null)
   const [todoText, setTodoText] = useState('')
   const todoDraft = { text: todoText, setText: setTodoText }
-  const { imageUrl, imageBrightness, imageError } = useWallpaperImage(workspace.settings.imageId)
-  const background = wallpapers.find((wallpaper) => wallpaper.id === workspace.settings.wallpaper)
-  useEffect(() => {
-    document.documentElement.dataset.reducedMotion = String(workspace.settings.reducedMotion)
-    return () => {
-      delete document.documentElement.dataset.reducedMotion
-    }
-  }, [workspace.settings.reducedMotion])
+  const quiet = useMotionPreference(workspace.settings.reducedMotion)
+  const { imageUrl, imageError, tone, layers, finish } = useWallpaper(
+    workspace.settings,
+    resolvedTheme,
+    quiet,
+  )
   function newNote() {
     const id = createId()
     setDraftNote({ id, title: '', content: '', updatedAt: Date.now() })
@@ -161,10 +118,7 @@ function Desktop({
     : []
 
   return (
-    <MotionConfig
-      reducedMotion={workspace.settings.reducedMotion ? 'always' : 'user'}
-      transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-    >
+    <MotionConfig reducedMotion={quiet ? 'always' : 'never'}>
       <DesktopMenu
         onAdd={(point, url) => shortcutCommands.current?.addShortcut(point, url)}
         onNewFolder={(point) => shortcutCommands.current?.newFolder(point)}
@@ -181,46 +135,34 @@ function Desktop({
       >
         <div
           style={iconAppearanceStyle(workspace.settings.icons)}
-          className={cn(
-            'desktop relative flex h-dvh min-h-0 flex-col overflow-hidden',
-            workspace.settings.wallpaper === 'uploaded' &&
-              imageBrightness !== null &&
-              (imageBrightness * (1 - workspace.settings.imageDim / 100) < 0.5
-                ? 'dark-wallpaper'
-                : 'light-wallpaper'),
-          )}
+          className={cn('desktop relative flex h-dvh min-h-0 flex-col overflow-hidden', tone)}
         >
-          <AnimatePresence initial={false}>
-            <motion.div
-              key={
-                workspace.settings.wallpaper +
-                resolvedTheme +
-                (workspace.settings.wallpaper === 'uploaded' ? workspace.settings.imageId : '')
-              }
-              className="wallpaper fixed inset-0 -z-20"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.65 }}
-              style={{
-                filter: `blur(${workspace.settings.wallpaperBlur}px)`,
-                inset: -workspace.settings.wallpaperBlur * 2,
-                background: background ? getWallpaperValue(background, resolvedTheme) : undefined,
-                ...(workspace.settings.wallpaper === 'uploaded' && imageUrl
-                  ? {
-                      backgroundImage: `url("${imageUrl}")`,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                    }
-                  : {}),
-              }}
-            />
-          </AnimatePresence>
-          {workspace.settings.wallpaper === 'uploaded' && (
-            <div
-              className="pointer-events-none fixed inset-0 -z-10 bg-black transition-opacity duration-300"
-              style={{ opacity: workspace.settings.imageDim / 100 }}
-            />
+          {[layers.previous, layers.current].map(
+            (layer) =>
+              layer && (
+                <div
+                  key={layer.background}
+                  className={cn(
+                    'wallpaper pointer-events-none fixed -z-20',
+                    layers.previous && layer === layers.current && 'wallpaper-enter',
+                  )}
+                  onAnimationEnd={layer === layers.current ? finish : undefined}
+                  style={{
+                    filter: workspace.settings.wallpaperBlur
+                      ? `blur(${workspace.settings.wallpaperBlur}px)`
+                      : undefined,
+                    inset: -workspace.settings.wallpaperBlur * 2,
+                    background: layer.background,
+                  }}
+                >
+                  {layer.picture && (
+                    <div
+                      className="absolute inset-0 bg-black"
+                      style={{ opacity: workspace.settings.imageDim / 100 }}
+                    />
+                  )}
+                </div>
+              ),
           )}
           <main
             style={{ maxWidth: Math.max(1220, workspace.settings.icons.maxWidth + 80) }}

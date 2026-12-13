@@ -20,7 +20,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import type { DesktopItem, Folder } from '@/lib/workspace'
+import type { DesktopItem, Folder, Shortcut } from '@/lib/workspace'
 import { cn } from '@/lib/utils'
 import { SiteIcon } from './site-icon'
 import { iconSizePresets, type IconSize } from '@/lib/desktop-layout'
@@ -94,6 +94,7 @@ export type TileHandlers = {
 export function SiteTile({
   locked = false,
   pendingGroup = false,
+  merging,
   item,
   folders,
   currentFolderId,
@@ -119,6 +120,7 @@ export function SiteTile({
   drag?: Pick<ReturnType<typeof useDraggable>, 'attributes' | 'listeners'>
   isOver?: boolean
   pendingGroup?: boolean
+  merging?: Shortcut
   isDragging?: boolean
   size: IconSize
   onResize: (size: IconSize) => void
@@ -139,6 +141,7 @@ export function SiteTile({
             'site-tile group relative flex size-full min-w-0 flex-col items-center rounded-2xl',
             isOver && 'drop-folder',
             pendingGroup && 'group-pending',
+            merging && 'group-ready',
             isOver && item.kind === 'folder' && 'folder-accept',
           )}
         >
@@ -168,6 +171,11 @@ export function SiteTile({
               aria-label={`打开网站：${item.title}`}
             >
               <ItemVisual item={item} appearance={appearance} showLabel={!compact} mini={mini} />
+              {merging && (
+                <span aria-hidden className="group-pair">
+                  <SiteIcon site={merging} mini />
+                </span>
+              )}
             </a>
           )}
         </div>

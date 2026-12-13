@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   DndContext,
@@ -16,6 +16,8 @@ import { dropShortcut } from '@/lib/shortcut-drag'
 import { folderAppearanceStyle, gridSpacing, iconAppearanceStyle } from '@/lib/icon-appearance'
 import { ItemVisual } from './site-tile'
 import { getIconSize } from '@/lib/desktop-layout'
+import { duration, prefersReducedMotion } from '@/lib/motion'
+import { moveTile } from './use-grid-motion'
 import {
   ShortcutDragContext,
   type GridDragData,
@@ -30,6 +32,7 @@ const collisionDetection: CollisionDetection = (args) => {
   }
   const surfaces = args.droppableContainers.filter((container) => {
     if (container.data.current?.kind !== 'surface') return false
+    if (container.node.current?.closest('.folder-panel[data-state="closed"]')) return false
     const rect = container.data.current?.folderId
       ? container.node.current?.closest('.folder-panel')?.getBoundingClientRect()
       : args.droppableRects.get(container.id)
@@ -61,6 +64,39 @@ export function ShortcutDnd({
   const candidate = useRef<string | null>(null)
   const ready = useRef<string | null>(null)
   const sourceData = useRef<ShortcutDragData>({})
+  const overlay = useRef<HTMLDivElement>(null)
+  const landing = useRef<{ id: string; box: DOMRect } | null>(null)
+  useLayoutEffect(() => {
+    const drop = landing.current
+    if (active || !drop) return
+    landing.current = null
+    if (prefersReducedMotion()) return
+    // 先让网格提交最终落点，再从拖拽浮层最后一帧移动到真实节点。
+    const findTarget = (selector: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
+        (tile) =>
+          (tile.dataset.gridId ?? tile.dataset.previewId) === drop.id &&
+          !tile.closest('.folder-panel[data-state="closed"], .leaving-tile') &&
+          tile.getClientRects().length,
+      )
+    const destination =
+      findTarget('.desktop-grid > [data-grid-id]') ??
+      findTarget('.folder-preview-item[data-preview-id]')
+    if (!destination) return
+    const animation = moveTile(
+      destination,
+      drop.box,
+      destination.getBoundingClientRect(),
+      duration.normal,
+    )
+    if (!animation) return
+    const stop = () => animation.cancel()
+    window.addEventListener('resize', stop, { once: true })
+    return () => {
+      window.removeEventListener('resize', stop)
+      stop()
+    }
+  }, [active])
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
@@ -97,6 +133,12 @@ export function ShortcutDnd({
     setReadyId(null)
   }
   function finish() {
+    const source =
+      overlay.current ??
+      document.querySelector<HTMLElement>('.desktop-widget[data-dragging="true"] > div')
+    if (source && active && !prefersReducedMotion()) {
+      landing.current = { id: active.item?.id ?? active.id, box: source.getBoundingClientRect() }
+    }
     clearCandidate()
     setActive(null)
     sourceData.current = {}
@@ -134,7 +176,7 @@ export function ShortcutDnd({
             timer.current = setTimeout(() => {
               ready.current = next
               setReadyId(next)
-            }, 450)
+            }, duration.group)
         }}
         onDragCancel={finish}
         onDragEnd={({ active, over }) => {
@@ -162,7 +204,9 @@ export function ShortcutDnd({
           <DragOverlay dropAnimation={null} zIndex={100}>
             {active?.item && (
               <div
+                ref={overlay}
                 className="shortcut-drag-overlay size-full"
+                data-merging={!!readyId}
                 style={{
                   ...iconAppearanceStyle(workspace.settings.icons),
                   ...(active.folderId ? folderAppearanceStyle(workspace.settings.icons) : {}),

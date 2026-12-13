@@ -242,6 +242,31 @@ it('键盘拖拽跨页时保留来源，取消后回到原页和原位', async (
   expect(screen.getByRole('link', { name: '打开网站：网站0' })).toBeTruthy()
 })
 
+it('悬停建组先显示两个图标的预览，取消时从浮层最后的位置回到来源', async () => {
+  render(<Grid />)
+  const source = screen.getByRole('link', { name: '打开网站：网站0' })
+  const tile = source.closest<HTMLElement>('[data-grid-id]')!
+  const animate = vi.fn()
+  tile.animate = animate
+  tile.getBoundingClientRect = () => new DOMRect(0, 0, 60, 60)
+  tile.getClientRects = () =>
+    Object.assign([tile.getBoundingClientRect()], { item: () => tile.getBoundingClientRect() })
+  fireEvent.mouseDown(source, { button: 0, clientX: 30, clientY: 30 })
+  fireEvent.mouseMove(document, { clientX: 50, clientY: 30 })
+  fireEvent.mouseMove(document, { clientX: 120, clientY: 30 })
+  await waitFor(() =>
+    expect(document.querySelector('[data-grid-id="site-1"] .group-pair')).not.toBeNull(),
+  )
+  const overlay = document.querySelector<HTMLElement>('.shortcut-drag-overlay')!
+  expect(overlay.dataset.merging).toBe('true')
+  overlay.getBoundingClientRect = () => new DOMRect(90, 0, 60, 60)
+  fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+  await waitFor(() => expect(document.querySelector('.group-pair')).toBeNull())
+  expect(animate).toHaveBeenCalledOnce()
+  expect(animate.mock.calls[0][0][0].transform).toBe('translate(90px, 0px) scale(1, 1)')
+  expect(screen.getAllByRole('link')).toHaveLength(8)
+})
+
 it('空白处滚轮和横向触控板手势每次翻一页，页码可跳转，输入框和组件内滚动不翻页', () => {
   render(<Grid />)
   const grid = screen.getByLabelText('桌面图标与小组件')

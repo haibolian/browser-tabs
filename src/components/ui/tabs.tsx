@@ -1,13 +1,39 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs'
-import type { ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
 export const Tabs = TabsPrimitive.Root
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = ref.current!
+    function sync() {
+      const tab = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+      if (!tab) return
+      list.style.setProperty('--tab-x', `${tab.offsetLeft}px`)
+      list.style.setProperty('--tab-width', `${tab.offsetWidth}px`)
+    }
+    sync()
+    const changes = new MutationObserver(() => {
+      list.dataset.sliding = 'true'
+      sync()
+    })
+    changes.observe(list, { subtree: true, attributeFilter: ['data-state'] })
+    const sizes = new ResizeObserver(() => {
+      delete list.dataset.sliding
+      sync()
+    })
+    sizes.observe(list)
+    return () => {
+      changes.disconnect()
+      sizes.disconnect()
+    }
+  }, [])
   return (
     <TabsPrimitive.List
+      ref={ref}
       className={cn(
-        'inline-flex items-center gap-1 rounded-xl bg-primary/5 p-1 text-muted-foreground',
+        'tab-strip relative isolate inline-flex items-center gap-1 rounded-xl bg-primary/5 p-1 text-muted-foreground',
         className,
       )}
       {...props}
@@ -18,7 +44,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'rounded-lg px-4 py-2 text-xs transition-all focus-visible:outline-primary data-[state=active]:bg-surface-raised data-[state=active]:text-primary data-[state=active]:shadow-sm',
+        'rounded-lg px-4 py-2 text-xs transition-colors focus-visible:outline-primary data-[state=active]:text-primary',
         className,
       )}
       {...props}

@@ -46,6 +46,28 @@ afterEach(() => {
 
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
 
+it('分组、待办和随手记从对应桌面单元展开，开合不触发工作区保存', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+  render(<App />)
+  const grid = await screen.findByLabelText('桌面图标与小组件')
+  expect(grid.parentElement?.classList.contains('overflow-hidden')).toBe(true)
+  expect(grid.closest('main')?.classList.contains('overflow-y-auto')).toBe(true)
+  for (const [name, origin] of [
+    ['展开分组：开发工具', 'folder'],
+    ['打开待办清单', 'widget'],
+    ['打开随手记', 'widget'],
+  ]) {
+    await click(name)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.dataset.origin).toBe(origin)
+    expect(dialog.style.getPropertyValue('--panel-from')).toContain('scale(')
+    await click('关闭弹窗')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  expect(saveWorkspace).not.toHaveBeenCalled()
+})
+
 it('待办在桌面和弹窗间共享草稿，关闭再打开也不丢失，未提交不写工作区', async () => {
   render(<App />)
   fireEvent.change(await screen.findByLabelText('添加待办'), { target: { value: '桌面输入' } })

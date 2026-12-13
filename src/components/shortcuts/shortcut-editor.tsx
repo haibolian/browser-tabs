@@ -87,6 +87,7 @@ export function ShortcutEditor({
   update: UpdateWorkspace
   onClose: () => void
 }) {
+  const [open, setOpen] = useState(true)
   const [title, setTitle] = useState(item?.title ?? domainName(initialUrl))
   const [url, setUrl] = useState(item?.url ?? initialUrl)
   const [icon, setIcon] = useState<Shortcut['icon']>(item?.icon ?? 'globe')
@@ -230,19 +231,21 @@ export function ShortcutEditor({
         return { ...state, items: upsertShortcut(state.items, shortcut, parentId) }
       })
       toast(item ? '图标修改已保存' : '网站已添加')
-      onClose()
+      setOpen(false)
     } catch (error) {
       setError(error instanceof Error ? error.message : '无法保存这个图标')
     }
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent className="icon-editor max-w-[740px] max-sm:p-4" aria-describedby={undefined}>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        className="icon-editor max-w-[740px] max-sm:p-4"
+        aria-describedby={undefined}
+        inert={!open}
+        onCloseAutoFocus={() => {
+          if (!open) onClose()
+        }}
+      >
         <DialogHeader className="mb-4 shrink-0">
           <DialogTitle>{item ? '编辑图标' : '添加网站'}</DialogTitle>
         </DialogHeader>
@@ -494,7 +497,7 @@ export function ShortcutEditor({
             </p>
           )}
           <div className="flex shrink-0 justify-end gap-2 pt-3">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               取消
             </Button>
             <Button type="submit" disabled={uploading}>

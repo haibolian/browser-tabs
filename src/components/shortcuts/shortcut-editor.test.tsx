@@ -22,7 +22,7 @@ beforeAll(() => {
 })
 afterEach(cleanup)
 
-it('新建文字图标分别选择背景色和文本颜色，编辑时恢复选择', () => {
+it('新建文字图标分别选择背景色和文本颜色，编辑时恢复选择', async () => {
   let workspace = createWorkspace()
   const close = vi.fn()
   const update = (change: (state: Workspace) => Workspace) => {
@@ -43,7 +43,7 @@ it('新建文字图标分别选择背景色和文本颜色，编辑时恢复选�
   fireEvent.click(screen.getByRole('button', { name: '文本颜色 #fbbe23' }))
   fireEvent.click(screen.getByRole('button', { name: '图标背景色 #4b3c36' }))
   fireEvent.click(screen.getByRole('button', { name: '添加网站' }))
-  expect(close).toHaveBeenCalledOnce()
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
   const item = workspace.items.at(-1)!
   expect(item).toMatchObject({
     iconText: '文',
@@ -167,7 +167,7 @@ it('编辑分组内的网站可选择桌面，桌面选项与同名 ID 的分组
   expect(workspace.items.some((entry) => entry.id === item.id)).toBe(true)
 })
 
-it('快速添加时使用域名和文字图标兜底，并检测分组内的重复地址', () => {
+it('快速添加时使用域名和文字图标兜底，并检测分组内的重复地址', async () => {
   let state = createWorkspace()
   const close = vi.fn()
   render(
@@ -189,7 +189,7 @@ it('快速添加时使用域名和文字图标兜底，并检测分组内的重�
     target: { value: 'https://www.intranet.example/hello' },
   })
   fireEvent.click(screen.getByRole('button', { name: '添加网站' }))
-  expect(close).toHaveBeenCalledOnce()
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(state.items.at(-1)).toMatchObject({
     title: 'intranet.example',
     iconSource: 'text',

@@ -57,6 +57,7 @@ function PreviewShortcut({
         drop.setNodeRef(node)
       }}
       className="folder-preview-item folder-preview-link absolute"
+      data-preview-id={site.id}
       data-folder-index={index}
       style={{ ...style, opacity: activeItem?.id === site.id ? 0 : 1 }}
     >
@@ -152,6 +153,7 @@ export function FolderPreview({
           <span
             key={site.id}
             className="folder-preview-item pointer-events-none absolute"
+            data-preview-id={site.id}
             data-folder-index={item.index}
             style={style}
             aria-hidden

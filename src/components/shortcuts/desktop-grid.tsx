@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -12,7 +13,9 @@ import {
 import { useDndMonitor, useDraggable, useDroppable, type CollisionDetection } from '@dnd-kit/core'
 import { CSS, getEventCoordinates, type Transform } from '@dnd-kit/utilities'
 import { useGridPaging } from './use-grid-paging'
-import { motion } from 'motion/react'
+import { useGridMotion } from './use-grid-motion'
+import { duration } from '@/lib/motion'
+import { motion, MotionConfigContext } from 'motion/react'
 import { Check, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import {
   ContextMenu,
@@ -99,7 +102,6 @@ function draggableStyle(
     display: position.hidden ? 'none' : undefined,
     transform: dragging && isDragging ? CSS.Translate.toString(transform) : undefined,
     zIndex: dragging && isDragging ? 50 : undefined,
-    transition: dragging && !isDragging ? 'translate 150ms ease' : undefined,
   }
 }
 
@@ -168,7 +170,6 @@ function DraggableSite({
         ...draggableStyle(position, dragging, false, null),
         opacity: hiddenSource ? 0 : 1,
         pointerEvents: hiddenSource ? 'none' : undefined,
-        transition: dragging ? 'translate 150ms ease' : undefined,
       }}
       className="absolute min-w-0"
     >
@@ -180,6 +181,14 @@ function DraggableSite({
         openInNewTab={workspace.settings.openInNewTab}
         drag={workspace.settings.layoutLocked ? undefined : { attributes, listeners }}
         pendingGroup={drop.isOver && item.kind === 'shortcut' && readyId !== item.id}
+        merging={
+          drop.isOver &&
+          item.kind === 'shortcut' &&
+          readyId === item.id &&
+          activeItem?.kind === 'shortcut'
+            ? activeItem
+            : undefined
+        }
         isOver={drop.isOver && (item.kind === 'folder' || readyId === item.id)}
         size={folderId ? '1x1' : getIconSize(item.id, item.kind, workspace.iconSizes).id}
         onResize={onResize}
@@ -304,6 +313,8 @@ export function DesktopGrid({
   const rootRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const appearance = workspace.settings.icons
+  const quiet =
+    useContext(MotionConfigContext).reducedMotion === 'always' || workspace.settings.reducedMotion
   const drag = useShortcutDrag()
   const dragId = drag.activeItem?.id ?? drag.activeId
   const [metrics, setMetrics] = useState<{ columns: number; rows: number } | null>(null)
@@ -393,8 +404,12 @@ export function DesktopGrid({
         current?.columns === columns && current.rows === rows ? current : { columns, rows },
       )
     }
+    // 弹窗展开时的 transform 不参与网格测量。
     const bounds = viewport.getBoundingClientRect()
-    measure(bounds.width - viewportPaddingX * 2, bounds.height - viewportPaddingY * 2)
+    measure(
+      (viewport.clientWidth || bounds.width) - viewportPaddingX * 2,
+      (viewport.clientHeight || bounds.height) - viewportPaddingY * 2,
+    )
     const observer = new ResizeObserver(([{ contentRect }]) =>
       measure(contentRect.width, contentRect.height),
     )
@@ -429,6 +444,16 @@ export function DesktopGrid({
     }
   })
 
+  useGridMotion({
+    grid: rootRef,
+    geometry: `${layoutKey}:${columnStep}:${rowStep}:${appearance.size}`,
+    page,
+    rows,
+    entries: preview,
+    position,
+    dragId,
+    quiet,
+  })
   const turnPage = useCallback(
     (nextPage: number) => {
       setPageIndex(Math.max(0, Math.min(pageCount - 1, nextPage)))
@@ -438,6 +463,8 @@ export function DesktopGrid({
   )
   useGridPaging({
     grid: rootRef,
+    quiet,
+    layoutKey,
     page,
     pageCount,
     folder: !!folderId,
@@ -683,7 +710,11 @@ export function DesktopGrid({
                 x: target.position.column * columnStep,
                 y: (target.position.row % rows) * rowStep,
               }}
-              transition={{ duration: 0.12 }}
+              transition={{
+                type: 'tween',
+                duration: quiet ? 0 : duration.quick / 1000,
+                ease: 'easeOut',
+              }}
             />
           )}
           {preview.map((entry) => {

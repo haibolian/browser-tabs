@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
+import { DialogOrigin } from './dialog-origin'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -12,10 +13,12 @@ export function DialogContent({
   children,
   overlay = true,
   position = 'center',
+  originId,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
   overlay?: boolean
   position?: 'center' | 'right'
+  originId?: string
 }) {
   return (
     <DialogPrimitive.Portal>
@@ -23,6 +26,7 @@ export function DialogContent({
         <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-50 bg-overlay" />
       )}
       <DialogPrimitive.Content
+        data-position={position}
         className={cn(
           'dialog-content fixed z-50 flex flex-col overflow-hidden bg-surface p-7 outline-none',
           position === 'center'
@@ -33,6 +37,7 @@ export function DialogContent({
         {...props}
       >
         {children}
+        {originId && <DialogOrigin id={originId} />}
         <DialogPrimitive.Close
           className="absolute right-5 top-5 flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           aria-label="关闭弹窗"
@@ -45,7 +50,9 @@ export function DialogContent({
 }
 
 export function DialogHeader({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('mb-6 flex flex-col gap-1.5 pr-8', className)} {...props} />
+  return (
+    <div className={cn('dialog-header mb-6 flex flex-col gap-1.5 pr-8', className)} {...props} />
+  )
 }
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
   return (

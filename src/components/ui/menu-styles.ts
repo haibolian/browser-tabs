@@ -5,4 +5,4 @@ export const menuItemClass =
 export const menuSubTriggerClass =
   'flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs outline-none focus:bg-primary/8 data-[state=open]:bg-primary/8 [&_svg]:size-3.5'
 export const menuSubContentClass =
-  'menu-content z-[80] min-w-36 overflow-y-auto rounded-xl border border-surface-border/80 bg-popover p-1.5 shadow-lg outline-none'
+  'menu-content menu-sub z-[80] min-w-36 overflow-y-auto rounded-xl border border-surface-border/80 bg-popover p-1.5 shadow-lg outline-none'

@@ -14,16 +14,19 @@ export function FolderEditor({
   update: UpdateWorkspace
   onClose: () => void
 }) {
+  const [open, setOpen] = useState(true)
   const [title, setTitle] = useState(item?.title ?? '')
   const [error, setError] = useState('')
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent className="overflow-y-auto" aria-describedby={undefined}>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        className="overflow-y-auto"
+        aria-describedby={undefined}
+        inert={!open}
+        onCloseAutoFocus={() => {
+          if (!open) onClose()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{item ? '编辑分组' : '新建分组'}</DialogTitle>
         </DialogHeader>
@@ -60,7 +63,7 @@ export function FolderEditor({
               return
             }
             toast(item ? '分组修改已保存' : '分组已创建')
-            onClose()
+            setOpen(false)
           }}
         >
           <label className="form-label">
@@ -73,7 +76,7 @@ export function FolderEditor({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               取消
             </Button>
             <Button type="submit">{item ? '保存修改' : '创建分组'}</Button>

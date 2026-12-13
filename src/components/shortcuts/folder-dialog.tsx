@@ -65,6 +65,7 @@ export function FolderDialogContent({
   return (
     <DialogContent
       ref={panelRef}
+      originId={folderId ?? undefined}
       {...props}
       onEscapeKeyDown={(event) => {
         if (activeId) event.preventDefault()

@@ -1,4 +1,6 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { useContext } from 'react'
+import { AnimatePresence, motion, MotionConfigContext } from 'motion/react'
+import { duration } from '@/lib/motion'
 import { ArrowUpRight, FileText, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -124,6 +126,7 @@ export function NotesDialog({
   saveError: string | null
 }) {
   const selected = draft ?? workspace.notes.find((note) => note.id === selectedId)
+  const quiet = useContext(MotionConfigContext).reducedMotion === 'always'
   function changeNote(values: Partial<Pick<Note, 'title' | 'content'>>) {
     if (!selected) return
     if (draft) {
@@ -172,6 +175,7 @@ export function NotesDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        originId="widget:notes"
         className="h-[650px] max-w-[880px] gap-0 p-0 max-sm:h-[85dvh]"
         aria-describedby={undefined}
       >
@@ -226,7 +230,7 @@ export function NotesDialog({
                   initial={{ opacity: 0, y: 5 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.14 }}
+                  transition={{ duration: quiet ? 0 : duration.quick / 1000 }}
                   className="flex min-h-0 flex-1 flex-col"
                 >
                   <input

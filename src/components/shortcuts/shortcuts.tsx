@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState, useImperativeHandle, type RefObject } from 'react'
-import { motion } from 'motion/react'
 import { FolderClosed, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -213,11 +212,8 @@ export function Shortcuts({
 
   return (
     <ShortcutDnd workspace={workspace} update={update}>
-      <motion.section
+      <section
         id="shortcuts"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25, duration: 0.5 }}
         className="mx-auto flex min-h-0 w-full flex-1 flex-col"
         style={{ maxWidth, minHeight }}
         aria-label="网站与小组件"
@@ -306,7 +302,7 @@ export function Shortcuts({
             update={updateEditor}
           />
         )}
-      </motion.section>
+      </section>
     </ShortcutDnd>
   )
 }

@@ -136,7 +136,7 @@ it('可以添加、读取、调整尺寸和删除包含多种指标样式的数�
       return new Response(null, { status: 400 })
     return new Response(
       JSON.stringify({
-        data: { requests: 1284, disks: [{ used: 68, total: 100 }], cpu },
+        data: { requests: 1284, disks: [{ used: 68, total: 100 }], usedQuota: 25, cpu },
       }),
     )
   })
@@ -183,9 +183,19 @@ it('可以添加、读取、调整尺寸和删除包含多种指标样式的数�
   await choose('显示方式', '数值 + 进度条')
   await choose('上限来源', '数据路径')
   await choose('选择上限路径', /^data\.disks\[0\]\.total/)
+  await choose('显示值', '剩余百分比')
   expect(editor.getByRole('progressbar', { name: '磁盘空间' }).getAttribute('aria-valuenow')).toBe(
-    '68',
+    '32',
   )
+  expect(editor.getByText('32')).toBeTruthy()
+
+  fireEvent.click(editor.getByRole('button', { name: '添加指标' }))
+  fill('名称', '剩余额度')
+  fill('数据路径', 'data.usedQuota')
+  await choose('显示值', '剩余百分比')
+  expect(editor.getByLabelText<HTMLInputElement>('上限', { exact: true }).value).toBe('100')
+  expect(editor.getByText('75')).toBeTruthy()
+  expect(editor.queryByRole('progressbar', { name: '剩余额度' })).toBeNull()
 
   fireEvent.click(editor.getByRole('button', { name: '添加指标' }))
   fill('名称', 'CPU 使用率')
@@ -198,11 +208,16 @@ it('可以添加、读取、调整尺寸和删除包含多种指标样式的数�
     expect(vi.mocked(saveWorkspace).mock.lastCall?.[0].dataCards[0]?.title).toBe('家庭服务器'),
   )
   const card = vi.mocked(saveWorkspace).mock.lastCall![0].dataCards[0]
-  expect(card.metrics.map((metric) => metric.display)).toEqual(['number', 'bar', 'ring'])
+  expect(card.metrics.map((metric) => metric.display)).toEqual(['number', 'bar', 'number', 'ring'])
+  expect(card.metrics[2]).toMatchObject({
+    valueMode: 'remainingPercent',
+    maximum: { source: 'fixed', value: 100 },
+  })
   expect(card).toMatchObject({ method: 'POST', requestBody })
   expect(card.requestHeaders).toEqual([{ name: 'Authorization', value: 'Bearer demo-token' }])
   const heading = screen.getByRole('heading', { name: '家庭服务器' })
   expect(await screen.findByText('1,284')).toBeTruthy()
+  expect(await screen.findByText('75')).toBeTruthy()
   const cpuProgress = await screen.findByRole('progressbar', { name: 'CPU 使用率' })
   expect(cpuProgress.getAttribute('aria-valuenow')).toBe('42')
   cpu = 64

@@ -125,6 +125,23 @@ export const metricDisplayModes = {
   ring: '数值 + 进度环',
 } as const
 
+export const metricValueModes = {
+  raw: '原始数值',
+  remainingPercent: '剩余百分比',
+} as const
+
+export type MetricValueMode = keyof typeof metricValueModes
+
+export function metricNeedsMaximum({
+  display,
+  valueMode,
+}: {
+  display: MetricDisplay
+  valueMode?: MetricValueMode
+}): boolean {
+  return display !== 'number' || valueMode === 'remainingPercent'
+}
+
 const metricSchema = z
   .object({
     id: z.string().min(1),
@@ -132,11 +149,12 @@ const metricSchema = z
     path: dataPath,
     unit: z.string().trim().max(16, '单位过长'),
     display: z.enum(Object.keys(metricDisplayModes) as (keyof typeof metricDisplayModes)[]),
+    valueMode: z.enum(Object.keys(metricValueModes) as MetricValueMode[]).optional(),
     maximum: maximumSchema.optional(),
   })
-  .refine((metric) => metric.display === 'number' || metric.maximum !== undefined, {
+  .refine((metric) => !metricNeedsMaximum(metric) || metric.maximum !== undefined, {
     path: ['maximum'],
-    message: '请配置进度上限',
+    message: '请配置上限',
   })
 
 export const publicDataCardSchema = z
@@ -170,7 +188,7 @@ export type DataCardRequest = Pick<
   'endpoint' | 'method' | 'requestHeaders' | 'requestBody' | 'useBrowserSession'
 >
 export type DataCardMetric = DataCard['metrics'][number]
-export type MetricDisplay = DataCardMetric['display']
+export type MetricDisplay = keyof typeof metricDisplayModes
 
 export function dataCardGridId(id: string) {
   return `widget:data:${id}`

@@ -20,6 +20,8 @@ import {
   dataRequestMethods,
   metricDisplayModes,
   metricMaximum,
+  metricNeedsMaximum,
+  metricValueModes,
   numericDataPaths,
   readMetricNumber,
   type DataCard,
@@ -27,6 +29,7 @@ import {
   type DataCardRequest,
   type DataRequestHeader,
   type MetricDisplay,
+  type MetricValueMode,
 } from '@/lib/data-card'
 import { allowDataCardSource } from '@/lib/data-card-source'
 import { cn } from '@/lib/utils'
@@ -54,6 +57,7 @@ function draftMetric(metric?: DataCardMetric): MetricDraft {
     path: metric?.path ?? '',
     unit: metric?.unit ?? '',
     display: metric?.display ?? 'number',
+    ...(metric?.valueMode ? { valueMode: metric.valueMode } : {}),
     maximumSource: maximum?.source ?? 'fixed',
     maximumValue: maximum?.source === 'fixed' ? String(maximum.value) : '100',
     maximumPath: maximum?.source === 'path' ? maximum.path : '',
@@ -66,7 +70,7 @@ function readDraft({
   maximumPath,
   ...metric
 }: MetricDraft): DataCardMetric {
-  if (metric.display === 'number') return metric
+  if (!metricNeedsMaximum(metric)) return metric
   return {
     ...metric,
     maximum:
@@ -291,7 +295,7 @@ export function DataCardEditor({
       for (const [i, item] of result.data.metrics.entries()) {
         const missingValue = readMetricNumber(payload, item.path) === undefined
         const missingMaximum =
-          item.display !== 'number' && metricMaximum(payload, item.maximum) === undefined
+          metricNeedsMaximum(item) && metricMaximum(payload, item.maximum) === undefined
         if (!missingValue && !missingMaximum) continue
         setIndex(i)
         setError(
@@ -625,17 +629,37 @@ export function DataCardEditor({
                     suggestions={suggestions}
                     onChange={(path) => revise({ path })}
                   />
-                  <label className="form-label min-w-0">
-                    单位（可选）
-                    <Input
-                      className="h-9"
-                      form={formId}
-                      value={metric.unit}
-                      maxLength={16}
-                      onChange={(event) => revise({ unit: event.target.value })}
-                    />
-                  </label>
-                  {metric.display !== 'number' && (
+                  <div className="form-label min-w-0">
+                    显示值
+                    <Select
+                      value={metric.valueMode ?? 'raw'}
+                      onValueChange={(value) => revise({ valueMode: value as MetricValueMode })}
+                    >
+                      <SelectTrigger aria-label="显示值" className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(metricValueModes).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {metric.valueMode !== 'remainingPercent' && (
+                    <label className="form-label min-w-0">
+                      单位（可选）
+                      <Input
+                        className="h-9"
+                        form={formId}
+                        value={metric.unit}
+                        maxLength={16}
+                        onChange={(event) => revise({ unit: event.target.value })}
+                      />
+                    </label>
+                  )}
+                  {metricNeedsMaximum(metric) && (
                     <>
                       <div className="form-label min-w-0">
                         上限来源

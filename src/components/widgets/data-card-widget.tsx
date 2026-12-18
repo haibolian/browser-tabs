@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useDataCardSource } from '@/hooks/use-data-card-source'
 import {
   metricMaximum,
+  metricNeedsMaximum,
   readMetricNumber,
   type DataCard,
   type DataCardMetric,
@@ -30,15 +31,17 @@ export function DataCardValues({
       )}
     >
       {metrics.map((metric) => {
-        const value = readMetricNumber(payload, metric.path)
-        const max = metric.display === 'number' ? undefined : metricMaximum(payload, metric.maximum)
-        const progress =
-          value === undefined || max === undefined
-            ? undefined
-            : Math.min(100, Math.max(0, (value / max) * 100))
+        const raw = readMetricNumber(payload, metric.path)
+        const max = metricNeedsMaximum(metric) ? metricMaximum(payload, metric.maximum) : undefined
+        const ratio =
+          raw === undefined || max === undefined ? undefined : Math.min(1, Math.max(0, raw / max))
+        const remaining = metric.valueMode === 'remainingPercent'
+        const progress = ratio === undefined ? undefined : (remaining ? 1 - ratio : ratio) * 100
+        const value = remaining ? progress : raw
+        const unit = remaining ? '%' : metric.unit
         const label = metric.name || '未命名指标'
         const mark =
-          progress === undefined ? null : (
+          progress === undefined || metric.display === 'number' ? null : (
             <span
               role="progressbar"
               aria-label={label}
@@ -58,9 +61,9 @@ export function DataCardValues({
                   ) : (
                     <>
                       {numberFormat.format(value)}
-                      {metric.unit && (
+                      {unit && (
                         <span className="data-card-unit text-[10px] font-normal text-muted-foreground">
-                          {metric.unit === '%' ? metric.unit : ` ${metric.unit}`}
+                          {unit === '%' ? unit : ` ${unit}`}
                         </span>
                       )}
                     </>

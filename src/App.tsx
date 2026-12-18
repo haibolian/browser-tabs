@@ -98,7 +98,7 @@ function Desktop({
         {
           id: 'widget:todo',
           label: '待办',
-          sizeKey: 'todo' as const,
+          size: workspace.widgetSizes.todo,
           content: (
             <TodoWidget
               draft={todoDraft}
@@ -111,7 +111,7 @@ function Desktop({
         {
           id: 'widget:notes',
           label: '随手记',
-          sizeKey: 'notes' as const,
+          size: workspace.widgetSizes.notes,
           content: <NotesWidget notes={workspace.notes} onOpen={openNote} onNew={newNote} />,
         },
       ]
@@ -122,6 +122,11 @@ function Desktop({
       <DesktopMenu
         onAdd={(point, url) => shortcutCommands.current?.addShortcut(point, url)}
         onNewFolder={(point) => shortcutCommands.current?.newFolder(point)}
+        onAddDataCard={
+          workspace.settings.showWidgets
+            ? (point) => shortcutCommands.current?.addDataCard(point)
+            : undefined
+        }
         locked={workspace.settings.layoutLocked}
         onToggleLock={() =>
           update((state) => ({

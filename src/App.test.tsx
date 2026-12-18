@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { createWorkspace } from './lib/workspace'
@@ -121,4 +121,152 @@ it('右键锁定后不再注册可拖动按钮，解锁时恢复，切换期间�
   await waitFor(() => expect(grid.dataset.locked).toBe('false'))
   expect(screen.getByLabelText('拖动待办组件')).toBeTruthy()
   expect(error).not.toHaveBeenCalled()
+})
+
+it('可以添加、读取、调整尺寸和删除包含多种指标样式的数据卡片', async () => {
+  Element.prototype.scrollIntoView ??= vi.fn()
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(920)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(470)
+  let cpu = 42
+  const requestBody = '{"metrics":"server"}'
+  const fetch = vi.fn(async (_endpoint: string, request: RequestInit) => {
+    if (new Headers(request.headers).get('Authorization') !== 'Bearer demo-token')
+      return new Response(null, { status: 401 })
+    if (request.method !== 'POST' || request.body !== requestBody)
+      return new Response(null, { status: 400 })
+    return new Response(
+      JSON.stringify({
+        data: { requests: 1284, disks: [{ used: 68, total: 100 }], cpu },
+      }),
+    )
+  })
+  vi.stubGlobal('fetch', fetch)
+
+  render(<App />)
+  const grid = await screen.findByLabelText('桌面图标与小组件')
+  fireEvent.contextMenu(grid)
+  fireEvent.click(await screen.findByRole('menuitem', { name: '添加数据卡片' }))
+  const editor = within(await screen.findByRole('dialog', { name: '添加数据卡片' }))
+  const fill = (label: string, value: string) =>
+    fireEvent.change(editor.getByLabelText(label, { exact: true }), { target: { value } })
+  const choose = async (label: string, name: string | RegExp) => {
+    fireEvent.keyDown(editor.getByRole('combobox', { name: label }), { key: 'ArrowDown' })
+    const list = await screen.findByRole('listbox')
+    expect(list.getAttribute('data-slot')).toBe('select-content')
+    fireEvent.keyDown(within(list).getByRole('option', { name }), { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+  }
+  fill('卡片名称', '家庭服务器')
+  fill('接口地址', 'https://example.com/metrics')
+  expect(editor.getByRole('combobox', { name: '请求方法' }).textContent).toBe('GET')
+  await choose('请求方法', 'POST')
+  fill('请求体（JSON，可选）', '{"metrics":')
+  fireEvent.click(editor.getByRole('button', { name: '添加请求头' }))
+  fill('请求头名称 1', 'Authorization')
+  fill('请求头值 1', 'Bearer demo-token')
+  expect(editor.getByLabelText('请求头值 1').getAttribute('type')).toBe('password')
+  fireEvent.click(editor.getByRole('button', { name: '测试接口' }))
+  await editor.findByText('请求体须为有效的 JSON')
+  expect(fetch).not.toHaveBeenCalled()
+  fill('请求体（JSON，可选）', requestBody)
+  fireEvent.click(editor.getByRole('button', { name: '测试接口' }))
+  await editor.findByText('接口连接成功')
+  expect(document.querySelector('.data-card-editor select, .data-card-editor datalist')).toBeNull()
+
+  fill('名称', '今日请求')
+  await choose('选择数据路径', /^data\.requests/)
+  expect(editor.getByLabelText<HTMLInputElement>('数据路径').value).toBe('data.requests')
+  fireEvent.click(editor.getByRole('button', { name: '添加指标' }))
+  fill('名称', '磁盘空间')
+  fill('数据路径', 'data.disks[0].used')
+  fill('单位（可选）', 'GB')
+  await choose('显示方式', '数值 + 进度条')
+  await choose('上限来源', '数据路径')
+  await choose('选择上限路径', /^data\.disks\[0\]\.total/)
+  expect(editor.getByRole('progressbar', { name: '磁盘空间' }).getAttribute('aria-valuenow')).toBe(
+    '68',
+  )
+
+  fireEvent.click(editor.getByRole('button', { name: '添加指标' }))
+  fill('名称', 'CPU 使用率')
+  fill('数据路径', 'data.cpu')
+  fill('单位（可选）', '%')
+  await choose('显示方式', '数值 + 进度环')
+  fireEvent.click(editor.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() =>
+    expect(vi.mocked(saveWorkspace).mock.lastCall?.[0].dataCards[0]?.title).toBe('家庭服务器'),
+  )
+  const card = vi.mocked(saveWorkspace).mock.lastCall![0].dataCards[0]
+  expect(card.metrics.map((metric) => metric.display)).toEqual(['number', 'bar', 'ring'])
+  expect(card).toMatchObject({ method: 'POST', requestBody })
+  expect(card.requestHeaders).toEqual([{ name: 'Authorization', value: 'Bearer demo-token' }])
+  const heading = screen.getByRole('heading', { name: '家庭服务器' })
+  expect(await screen.findByText('1,284')).toBeTruthy()
+  const cpuProgress = await screen.findByRole('progressbar', { name: 'CPU 使用率' })
+  expect(cpuProgress.getAttribute('aria-valuenow')).toBe('42')
+  cpu = 64
+  await click('刷新数据')
+  await waitFor(() =>
+    expect(
+      screen.getByRole('progressbar', { name: 'CPU 使用率' }).getAttribute('aria-valuenow'),
+    ).toBe('64'),
+  )
+
+  fireEvent.contextMenu(heading)
+  fireEvent.click(await screen.findByRole('menuitem', { name: /宽幅/ }))
+  await waitFor(() =>
+    expect(vi.mocked(saveWorkspace).mock.lastCall![0].dataCards[0].size).toBe('4x2'),
+  )
+  fireEvent.contextMenu(screen.getByRole('heading', { name: '家庭服务器' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除数据卡片' }))
+  await waitFor(() => expect(vi.mocked(saveWorkspace).mock.lastCall![0].dataCards).toEqual([]))
+  expect(screen.queryByRole('heading', { name: '家庭服务器' })).toBeNull()
+})
+
+it('手填 Cookie 时提示改用浏览器登录态，开启后可测试和刷新数据卡片', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(920)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(470)
+  const fetch = vi.fn(async (endpoint: string, request: RequestInit) => {
+    if (endpoint !== 'https://example.com/metrics' || request.credentials !== 'include')
+      return new Response(null, { status: 401 })
+    return new Response('{"balance":46.28}')
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  fireEvent.contextMenu(await screen.findByLabelText('桌面图标与小组件'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '添加数据卡片' }))
+  const editor = within(await screen.findByRole('dialog', { name: '添加数据卡片' }))
+  const fill = (label: string, value: string) =>
+    fireEvent.change(editor.getByLabelText(label, { exact: true }), { target: { value } })
+  fill('卡片名称', '燃气余额')
+  fill('接口地址', 'https://example.com/metrics')
+  const session = editor.getByRole('switch', { name: '使用浏览器登录态' })
+  expect(session.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(editor.getByRole('button', { name: '添加请求头' }))
+  fill('请求头名称 1', 'cookie')
+  fireEvent.click(editor.getByRole('button', { name: '测试接口' }))
+  expect(await editor.findByText('请删除 Cookie 请求头，并开启「使用浏览器登录态」')).toBeTruthy()
+  expect(fetch).not.toHaveBeenCalled()
+
+  fireEvent.click(editor.getByRole('button', { name: '删除请求头 1' }))
+  fireEvent.click(session)
+  expect(session.getAttribute('aria-checked')).toBe('true')
+  fill('接口地址', 'https://another.example/metrics')
+  expect(session.getAttribute('aria-checked')).toBe('false')
+  fill('接口地址', 'https://example.com/metrics')
+  fireEvent.click(editor.getByRole('button', { name: '测试接口' }))
+  expect(await editor.findByText('接口连接成功')).toBeTruthy()
+  fill('名称', '余额')
+  fill('数据路径', 'balance')
+  fireEvent.click(editor.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() =>
+    expect(vi.mocked(saveWorkspace).mock.lastCall?.[0].dataCards[0]?.useBrowserSession).toBe(true),
+  )
+  expect(await screen.findByText('46.28')).toBeTruthy()
+  const beforeRefresh = fetch.mock.calls.length
+  await click('刷新数据')
+  await waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(beforeRefresh))
+  expect(fetch.mock.lastCall?.[1].credentials).toBe('include')
 })

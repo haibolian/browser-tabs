@@ -159,6 +159,24 @@ export function SettingsDialog({
     setBusy(true)
     try {
       const previous = workspace
+      const previousCards = new Map(previous.dataCards.map((card) => [card.id, card]))
+      const restored = pendingImport.origin === 'history'
+        ? pendingImport.workspace
+        : {
+            ...pendingImport.workspace,
+            dataCards: pendingImport.workspace.dataCards.map((card) => {
+              const local = previousCards.get(card.id)
+              if (local?.endpoint !== card.endpoint) return card
+              return {
+                ...card,
+                ...(local.requestHeaders?.length ? { requestHeaders: local.requestHeaders } : {}),
+                ...(local.useBrowserSession ? { useBrowserSession: local.useBrowserSession } : {}),
+                ...(local.method === card.method && local.requestBody !== undefined
+                  ? { requestBody: local.requestBody }
+                  : {}),
+              }
+            }),
+          }
       const previousId = previous.settings.imageId
       const previousImage = previousId ? await loadImage(previousId).catch(() => null) : null
       if (pendingImport.image)
@@ -167,7 +185,7 @@ export function SettingsDialog({
         (current) => {
           if (!sameWorkspaceValue(current, previous))
             throw new Error('桌面内容已变化，请重新确认导入')
-          return pendingImport.workspace
+          return restored
         },
         pendingImport.origin === 'history'
           ? '恢复历史版本'
@@ -185,7 +203,7 @@ export function SettingsDialog({
             try {
               if (previousId && previousImage) await saveImage(previousId, previousImage)
               update((current) => {
-                if (!sameWorkspaceValue(current, pendingImport.workspace))
+                if (!sameWorkspaceValue(current, restored))
                   throw new Error('导入后桌面已修改，无法撤销')
                 return previous
               }, '撤销导入')

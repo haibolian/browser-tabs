@@ -16,17 +16,19 @@ import { useGridPaging } from './use-grid-paging'
 import { useGridMotion } from './use-grid-motion'
 import { duration } from '@/lib/motion'
 import { motion, MotionConfigContext } from 'motion/react'
-import { Check, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Maximize2, Pencil, Trash2 } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
   arrangeDesktop,
   positionsFromLayout,
   widgetSizePresets,
+  getWidgetSize,
   type PlacedEntry,
   type WidgetSize,
   type IconSize,
@@ -108,8 +110,10 @@ function draggableStyle(
 export type DesktopWidget = {
   id: string
   label: string
-  sizeKey: keyof Workspace['widgetSizes']
+  size: WidgetSize
   content: ReactNode
+  onEdit?: () => void
+  onRemove?: () => void
 }
 
 function CellTarget({ id, drop, style }: { id: string; drop: GridDrop; style: CSSProperties }) {
@@ -202,14 +206,12 @@ function DraggableWidget({
   locked,
   widget,
   position,
-  size,
   dragging,
   onResize,
 }: {
   widget: DesktopWidget
   locked: boolean
   position: TilePosition
-  size: WidgetSize
   dragging: boolean
   onResize: (size: WidgetSize) => void
 }) {
@@ -219,7 +221,7 @@ function DraggableWidget({
   })
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild disabled={locked}>
+      <ContextMenuTrigger asChild disabled={locked && !widget.onEdit && !widget.onRemove}>
         <div
           ref={setNodeRef}
           data-grid-id={widget.id}
@@ -234,17 +236,31 @@ function DraggableWidget({
           </WidgetDragContext.Provider>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent aria-label={`${widget.label}尺寸菜单`}>
-        {widgetSizePresets.map((preset) => (
-          <ContextMenuItem key={preset.id} onAction={() => onResize(preset.id)}>
-            <Maximize2 />
-            {preset.label}
-            <span className="ml-auto pl-4 text-[10px] text-muted-foreground">
-              {preset.columns} × {preset.rows}
-            </span>
-            {size === preset.id && <Check className="text-primary" />}
+      <ContextMenuContent aria-label={`${widget.label}${widget.onEdit ? '菜单' : '尺寸菜单'}`}>
+        {widget.onEdit && (
+          <ContextMenuItem onAction={widget.onEdit}>
+            <Pencil />
+            编辑数据卡片
           </ContextMenuItem>
-        ))}
+        )}
+        {widget.onRemove && (
+          <ContextMenuItem onAction={widget.onRemove}>
+            <Trash2 />
+            删除数据卡片
+          </ContextMenuItem>
+        )}
+        {!locked && (widget.onEdit || widget.onRemove) && <ContextMenuSeparator />}
+        {!locked &&
+          widgetSizePresets.map((preset) => (
+            <ContextMenuItem key={preset.id} onAction={() => onResize(preset.id)}>
+              <Maximize2 />
+              {preset.label}
+              <span className="ml-auto pl-4 text-[10px] text-muted-foreground">
+                {preset.columns} × {preset.rows}
+              </span>
+              {widget.size === preset.id && <Check className="text-primary" />}
+            </ContextMenuItem>
+          ))}
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -284,7 +300,7 @@ export type DesktopGridProps = TileHandlers & {
   onAdd: () => void
   onPositionsChange: (key: string, positions: GridPositions) => void
   onWidgetSizeChange?: (
-    key: keyof Workspace['widgetSizes'],
+    id: string,
     size: WidgetSize,
     layoutKey: string,
     positions: GridPositions,
@@ -627,12 +643,12 @@ export function DesktopGrid({
     }
   }
   function resizeWidget(widget: DesktopWidget, size: WidgetSize) {
-    const preset = widgetSizePresets.find((entry) => entry.id === size)!
+    const preset = getWidgetSize(size)
     const resized = layout.map((entry) =>
       entry.id === widget.id ? { ...entry, columns: preset.columns, rows: preset.rows } : entry,
     )
     onWidgetSizeChange?.(
-      widget.sizeKey,
+      widget.id,
       size,
       layoutKey,
       positionsFromLayout(
@@ -731,7 +747,6 @@ export function DesktopGrid({
                   locked={workspace.settings.layoutLocked}
                   widget={widget}
                   position={sourcePosition}
-                  size={workspace.widgetSizes[widget.sizeKey]}
                   dragging={!!dragId}
                   onResize={(size) => resizeWidget(widget, size)}
                 />

@@ -8,6 +8,10 @@ export const widgetSizePresets = [
 ] as const
 
 export type WidgetSize = (typeof widgetSizePresets)[number]['id']
+export function getWidgetSize(id: WidgetSize) {
+  return widgetSizePresets.find((preset) => preset.id === id)!
+}
+
 export const iconSizePresets = [
   { id: '1x1', columns: 1, rows: 1 },
   { id: '2x1', columns: 2, rows: 1 },

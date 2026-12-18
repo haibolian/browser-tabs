@@ -46,7 +46,6 @@
 }
 @media (hover: hover) {
   .desktop-grid[data-sorting='false'] .site-launch:hover > .site-visual::before,
-  .desktop-grid[data-sorting='false'] .folder-icon:has(> .folder-open:hover),
   .desktop-grid[data-sorting='false'] .site-launch:hover > .site-visual > .site-icon {
     transform: translateY(-3px) scale(1.05);
   }

@@ -1,5 +1,14 @@
 import { useEffect, useRef, type ReactElement } from 'react'
-import { FolderPlus, Plus, Settings2, Lock, LockOpen, Undo2, Redo2 } from 'lucide-react'
+import {
+  ChartNoAxesColumn,
+  FolderPlus,
+  Plus,
+  Settings2,
+  Lock,
+  LockOpen,
+  Undo2,
+  Redo2,
+} from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -40,6 +49,7 @@ export function DesktopMenu({
   children,
   onAdd,
   onNewFolder,
+  onAddDataCard,
   onSettings,
   locked,
   onToggleLock,
@@ -49,6 +59,7 @@ export function DesktopMenu({
   children: ReactElement
   onAdd: (point?: DesktopPoint, url?: string) => void
   onNewFolder: (point?: DesktopPoint) => void
+  onAddDataCard?: (point?: DesktopPoint) => void
   onSettings: () => void
   locked?: boolean
   onToggleLock?: () => void
@@ -124,6 +135,12 @@ export function DesktopMenu({
           <FolderPlus />
           新建分组
         </ContextMenuItem>
+        {onAddDataCard && (
+          <ContextMenuItem onAction={() => onAddDataCard(point.current)}>
+            <ChartNoAxesColumn />
+            添加数据卡片
+          </ContextMenuItem>
+        )}
         {(undo || redo) && (
           <>
             <ContextMenuSeparator />

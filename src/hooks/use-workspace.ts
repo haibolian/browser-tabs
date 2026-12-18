@@ -98,7 +98,8 @@ function createSession(render: (state: View) => void) {
     if (!current) return
     const next = typeof change === 'function' ? change(current) : change
     if (!next || next === current) return
-    const updated = next.items === current.items ? next : pruneLayouts(next)
+    const updated =
+      next.items === current.items && next.dataCards === current.dataCards ? next : pruneLayouts(next)
     if (!replay) history.record(current, updated, action)
     let checkpoints = pending?.checkpoints ?? initial.checkpoints
     if (action && action !== '撤销操作' && action !== '撤销导入') {
@@ -202,7 +203,12 @@ export function useWorkspace(connection: CloudConnection | null) {
         )
       )
         return
-      if (document.querySelector('.icon-editor, .settings-panel, [data-sorting="true"]')) return
+      if (
+        document.querySelector(
+          '.icon-editor, .settings-panel, .data-card-editor, [data-sorting="true"]',
+        )
+      )
+        return
       const direction = event.shiftKey ? 'redo' : 'undo'
       if (!session.can(direction)) return
       event.preventDefault()

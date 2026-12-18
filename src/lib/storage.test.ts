@@ -33,6 +33,38 @@ it('同时首次打开使用同一份初始数据，未修改时无需重新读�
   expect(await loadWorkspace(a!.revision)).toBeNull()
 })
 
+it('数据卡片的请求方法随工作区备份，请求头、请求体和浏览器登录态开关保存在本机', async () => {
+  const workspace = createWorkspace()
+  const card = {
+    id: crypto.randomUUID(),
+    title: '本机数据',
+    endpoint: 'https://example.com/data',
+    method: 'POST' as const,
+    size: '2x2' as const,
+    metrics: [{ id: 'value', name: '数值', path: 'value', unit: '', display: 'number' as const }],
+    requestHeaders: [{ name: 'Authorization', value: 'Bearer local-only' }],
+    requestBody: '{"key":"local-body"}',
+    useBrowserSession: true as const,
+  }
+  workspace.dataCards = [card]
+  const target = 'data-card-local-headers'
+  await saveWorkspace(workspace, target)
+  expect((await loadWorkspace())?.workspace.dataCards).toEqual([card])
+  const queued = (await loadCloudUpload(target)).pending?.workspace.dataCards[0]
+  expect(queued?.method).toBe('POST')
+  expect(queued).not.toHaveProperty('requestHeaders')
+  expect(queued).not.toHaveProperty('requestBody')
+  expect(queued).not.toHaveProperty('useBrowserSession')
+  const exported = await exportWorkspace(workspace)
+  expect(exported).not.toContain('local-only')
+  expect(exported).not.toContain('local-body')
+  const imported = (await importWorkspace(exported)).workspace.dataCards[0]
+  expect(imported.method).toBe('POST')
+  expect(imported).not.toHaveProperty('requestHeaders')
+  expect(imported).not.toHaveProperty('requestBody')
+  expect(imported).not.toHaveProperty('useBrowserSession')
+})
+
 it('历史版本和工作区一起提交，保留最近十份，过期快照不再占用壁纸', async () => {
   const now = Date.now()
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now)

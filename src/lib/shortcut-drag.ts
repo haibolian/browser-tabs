@@ -1,11 +1,13 @@
 import {
   arrangeDesktop,
   getIconSize,
+  getWidgetSize,
   positionsFromLayout,
   responsiveGridPositions,
-  widgetSizePresets,
   type GridPosition,
+  type WidgetSize,
 } from './desktop-layout'
+import { dataCardGridId } from './data-card'
 import {
   createId,
   findShortcut,
@@ -33,25 +35,25 @@ export type ItemDrop = {
 export type FolderOrderDrop = { kind: 'order'; folderId: string; index: number }
 export type ShortcutDrop = GridDrop | ItemDrop | FolderOrderDrop
 
+function desktopWidgets(state: Workspace): { id: string; size: WidgetSize }[] {
+  if (!state.settings.showWidgets) return []
+  return [
+    { id: 'widget:todo', size: state.widgetSizes.todo },
+    { id: 'widget:notes', size: state.widgetSizes.notes },
+    ...state.dataCards.map(({ id, size }) => ({ id: dataCardGridId(id), size })),
+  ]
+}
+
 // 显示、拖动和建组必须以同一次排布的实际落点为准，不能直接写入未经避让的投影坐标。
 export function desktopGridLayout(
   state: Workspace,
   columns: number,
   rows: number,
   items = state.items,
-  widgets: { id: string; sizeKey: keyof Workspace['widgetSizes'] }[] = state.settings.showWidgets
-    ? [
-        { id: 'widget:todo', sizeKey: 'todo' },
-        { id: 'widget:notes', sizeKey: 'notes' },
-      ]
-    : [],
+  widgets = desktopWidgets(state),
 ) {
   const sizes = new Map<string, { columns: number; rows: number }>()
-  for (const { id, sizeKey } of widgets)
-    sizes.set(
-      id,
-      widgetSizePresets.find((entry) => entry.id === state.widgetSizes[sizeKey])!,
-    )
+  for (const { id, size } of widgets) sizes.set(id, getWidgetSize(size))
   for (const item of items) sizes.set(item.id, getIconSize(item.id, item.kind, state.iconSizes))
   const entries = getDesktopOrder(state.desktopOrder, [...sizes.keys()]).map((id) => {
     const size = sizes.get(id)!
@@ -128,7 +130,7 @@ export function dropShortcut(state: Workspace, id: string, target: ShortcutDrop)
       items,
       iconSizes: { ...state.iconSizes, [folder.id]: '1x1' },
       desktopOrder: getDesktopOrder(state.desktopOrder, [
-        ...(state.settings.showWidgets ? ['widget:todo', 'widget:notes'] : []),
+        ...desktopWidgets(state).map((widget) => widget.id),
         ...state.items.map((item) => item.id),
       ])
         .filter((entry) => entry !== id)

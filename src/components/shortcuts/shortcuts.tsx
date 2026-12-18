@@ -17,7 +17,10 @@ import { folderAppearanceStyle, gridSpacing } from '@/lib/icon-appearance'
 import { restoreItem } from '@/lib/workspace-layouts'
 import { placeNewItem, type DesktopPoint, type PlacementControls } from '@/lib/desktop-placement'
 import { sameWorkspaceValue } from '@/lib/workspace-merge'
-import type { DesktopLayoutAction, GridPositions } from '@/lib/desktop-layout'
+import { dataCardGridId, type DataCard } from '@/lib/data-card'
+import type { DesktopLayoutAction, GridPositions, WidgetSize } from '@/lib/desktop-layout'
+import { DataCardEditor } from '@/components/widgets/data-card-editor'
+import { DataCardWidget } from '@/components/widgets/data-card-widget'
 import { IconGrid, type DesktopWidget, type ReadDesktopLayout } from './icon-grid'
 import { ShortcutEditor } from './shortcut-editor'
 import { FolderEditor } from './folder-editor'
@@ -27,6 +30,7 @@ import { FolderDialogContent } from './folder-dialog'
 export type ShortcutCommands = {
   addShortcut: (point?: DesktopPoint, url?: string) => void
   newFolder: (point?: DesktopPoint) => void
+  addDataCard: (point?: DesktopPoint) => void
   arrange: (action: DesktopLayoutAction) => void
 }
 
@@ -39,6 +43,7 @@ type EditorState =
       url?: string
     }
   | { kind: 'folder'; item: Folder | null; point?: DesktopPoint }
+  | { kind: 'data-card'; item: DataCard | null; point?: DesktopPoint }
   | null
 
 export function Shortcuts({
@@ -58,7 +63,9 @@ export function Shortcuts({
   const { size, maxWidth } = workspace.settings.icons
   const { rowStep, labelHeight } = gridSpacing(workspace.settings.icons)
   // 组件至少占两行，另留出名称、视口内边距和分页栏。
-  const minHeight = size + (widgets.length ? rowStep : 0) + labelHeight + 16 + 36
+  const hasWidgets =
+    widgets.length > 0 || (workspace.settings.showWidgets && workspace.dataCards.length > 0)
+  const minHeight = size + (hasWidgets ? rowStep : 0) + labelHeight + 16 + 36
   const [folderId, setFolderId] = useState<string | null>(null)
   const [folderOpen, setFolderOpen] = useState(false)
   const closeFolder = useCallback(() => setFolderOpen(false), [])
@@ -69,6 +76,7 @@ export function Shortcuts({
       addShortcut: (point, url) =>
         setEditor({ kind: 'shortcut', item: null, parentId: null, point, url }),
       newFolder: (point) => setEditor({ kind: 'folder', item: null, point }),
+      addDataCard: (point) => setEditor({ kind: 'data-card', item: null, point }),
       arrange: (action) => {
         if (locked) return
         const layout = arrangeRef.current?.(action)
@@ -173,6 +181,61 @@ export function Shortcuts({
     if (reveal !== undefined) controls?.reveal(reveal)
   }
 
+  function saveDataCard(original: DataCard | null, card: DataCard) {
+    updateEditor((state) => {
+      if (!original) return { ...state, dataCards: [...state.dataCards, card] }
+      const current = state.dataCards.find(({ id }) => id === original.id)
+      if (!current || !sameWorkspaceValue({ ...current, size: original.size }, original))
+        throw new Error('此数据卡片已在其他标签页修改，请重新打开编辑器')
+      const next = { ...card, size: current.size }
+      if (sameWorkspaceValue(current, next)) return state
+      return {
+        ...state,
+        dataCards: state.dataCards.map((item) => (item.id === card.id ? next : item)),
+      }
+    })
+  }
+
+  function removeDataCard(card: DataCard) {
+    update((state) => ({
+      ...state,
+      dataCards: state.dataCards.filter(({ id }) => id !== card.id),
+    }))
+    toast(`「${card.title}」已删除`)
+  }
+
+  const dataWidgets = workspace.settings.showWidgets
+    ? workspace.dataCards.map((card) => {
+        const editCard = () => setEditor({ kind: 'data-card', item: card })
+        return {
+          id: dataCardGridId(card.id),
+          label: card.title,
+          size: card.size,
+          content: <DataCardWidget card={card} onEdit={editCard} />,
+          onEdit: editCard,
+          onRemove: () => removeDataCard(card),
+        }
+      })
+    : []
+
+  function resizeWidget(id: string, size: WidgetSize, key: string, positions: GridPositions) {
+    update((state) => {
+      if (state.settings.layoutLocked) return state
+      const next = withLayout(state, 'desktop', key, positions)
+      if (id === 'widget:todo' || id === 'widget:notes') {
+        const sizeKey = id === 'widget:todo' ? 'todo' : 'notes'
+        return { ...next, widgetSizes: { ...next.widgetSizes, [sizeKey]: size } }
+      }
+      if (!state.dataCards.some((card) => dataCardGridId(card.id) === id)) return state
+      return {
+        ...next,
+        dataCards: state.dataCards.map((card) =>
+          dataCardGridId(card.id) === id ? { ...card, size } : card,
+        ),
+      }
+    })
+  }
+
   function saveLayout(gridId: string, key: string, positions: GridPositions) {
     update((state) => {
       const next = withLayout(state, gridId, key, positions)
@@ -221,16 +284,11 @@ export function Shortcuts({
         <IconGrid
           {...handlers}
           items={workspace.items}
-          widgets={widgets}
+          widgets={[...widgets, ...dataWidgets]}
           arrangeRef={arrangeRef}
           placementRef={placementRef}
           onPositionsChange={(key, positions) => saveLayout('desktop', key, positions)}
-          onWidgetSizeChange={(key, size, layoutKey, positions) =>
-            update((state) => ({
-              ...withLayout(state, 'desktop', layoutKey, positions),
-              widgetSizes: { ...state.widgetSizes, [key]: size },
-            }))
-          }
+          onWidgetSizeChange={resizeWidget}
           onIconSizeChange={(id, size, layoutKey, positions) =>
             update((state) => ({
               ...withLayout(state, 'desktop', layoutKey, positions),
@@ -300,6 +358,14 @@ export function Shortcuts({
             item={editor.item}
             onClose={() => setEditor(null)}
             update={updateEditor}
+          />
+        )}
+        {editor?.kind === 'data-card' && (
+          <DataCardEditor
+            key={editor.item?.id ?? 'new-data-card'}
+            card={editor.item}
+            onClose={() => setEditor(null)}
+            onSave={(card) => saveDataCard(editor.item, card)}
           />
         )}
       </section>

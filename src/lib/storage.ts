@@ -6,6 +6,7 @@ import { cleanupSiteIcons } from './site-icon-cache'
 import { mergeWorkspace, type ConflictChoice, type WorkspaceVersion } from './workspace-merge'
 import { importInfinityBackup, type ImportedBackup } from './infinity-backup'
 import { backupSchema } from './backup'
+import { publicDataCardSchema } from './data-card'
 import { prepareImage } from './image-processing'
 import { cloudBackupSchema, type CloudBackup } from './cloud-contract'
 import type { CloudUploadJob, CloudUploadRecord } from './cloud-upload'
@@ -178,7 +179,14 @@ async function persist(
     }
     const job: CloudUploadJob = {
       id: crypto.randomUUID(),
-      workspace,
+      workspace: {
+        ...workspace,
+        dataCards: workspace.dataCards.map((card) =>
+          card.requestHeaders || card.requestBody !== undefined || card.useBrowserSession
+            ? publicDataCardSchema.parse(card)
+            : card,
+        ),
+      },
       changedAt: Date.now(),
       mode,
       deviceId,

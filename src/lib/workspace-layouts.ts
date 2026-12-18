@@ -1,4 +1,5 @@
 import type { DesktopItem, Workspace } from './workspace'
+import { dataCardGridId } from './data-card'
 
 function keepKeys<T>(record: Record<string, T>, ids: Set<string>) {
   const keys = Object.keys(record)
@@ -7,7 +8,11 @@ function keepKeys<T>(record: Record<string, T>, ids: Set<string>) {
 }
 
 export function pruneLayouts(state: Workspace): Workspace {
-  const desktop = new Set(['widget:todo', 'widget:notes'])
+  const desktop = new Set([
+    'widget:todo',
+    'widget:notes',
+    ...state.dataCards.map((card) => dataCardGridId(card.id)),
+  ])
   const icons = new Set<string>()
   const grids = new Map([['desktop', desktop]])
   for (const item of state.items) {

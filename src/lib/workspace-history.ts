@@ -6,6 +6,7 @@ export type Checkpoint = { id: string; time: number; reason: SnapshotReason; wor
 export type HistoryDirection = 'undo' | 'redo'
 const layoutKeys = [
   'items',
+  'dataCards',
   'desktopOrder',
   'desktopPositions',
   'gridLayouts',

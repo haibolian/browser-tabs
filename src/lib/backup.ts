@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { workspaceSchema } from './workspace'
+import { backupWorkspaceSchema } from './workspace'
 
 export const backupSchema = z
   .object({
     format: z.literal('blank-backup'),
     version: z.literal(1),
-    workspace: workspaceSchema,
+    workspace: backupWorkspaceSchema,
     image: z.string().nullable().default(null),
   })
   .superRefine((backup, context) => {

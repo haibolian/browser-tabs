@@ -1,5 +1,10 @@
 import { workspaceSchema, type Workspace } from './workspace'
 import { pruneLayouts } from './workspace-layouts'
+import type { DataCard } from './data-card'
+
+function dataCardParts({ endpoint, method, requestHeaders, requestBody, useBrowserSession, ...appearance }: DataCard) {
+  return { request: { endpoint, method, requestHeaders, requestBody, useBrowserSession }, appearance }
+}
 
 export type WorkspaceVersion = { workspace: Workspace; revision: number }
 export type ConflictChoice = 'local' | 'remote'
@@ -124,6 +129,20 @@ export function mergeWorkspace(
     notes: rows(base.notes, local.notes, remote.notes, (old, mine, theirs) => {
       const updatedAt = Math.max(mine.updatedAt, theirs.updatedAt)
       return fields(old, { ...mine, updatedAt }, { ...theirs, updatedAt })
+    }),
+    dataCards: rows(base.dataCards, local.dataCards, remote.dataCards, (old, mine, theirs) => {
+      const a = dataCardParts(old),
+        b = dataCardParts(mine),
+        c = dataCardParts(theirs)
+      const { endpoint, method, requestHeaders, requestBody, useBrowserSession } = pick(a.request, b.request, c.request)
+      return {
+        ...fields(a.appearance, b.appearance, c.appearance),
+        endpoint,
+        method,
+        ...(requestHeaders?.length ? { requestHeaders } : {}),
+        ...(requestBody !== undefined ? { requestBody } : {}),
+        ...(useBrowserSession ? { useBrowserSession } : {}),
+      }
     }),
     desktopOrder: pick(base.desktopOrder, local.desktopOrder, remote.desktopOrder),
     desktopPositions: fields(

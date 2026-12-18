@@ -5,6 +5,7 @@ import { iconAppearanceSchema, iconBackgroundSchema, iconColorSchema } from './i
 import { iconSizePresets, widgetSizePresets } from './desktop-layout'
 import { iconNames } from './icon-presets'
 import { migrateIconName } from './icon-migration'
+import { dataCardGridId, dataCardSchema, publicDataCardSchema } from './data-card'
 
 export const colors = [
   '#406956',
@@ -66,6 +67,7 @@ export const workspaceSchema = z
       z.object({ id: z.string(), title: z.string(), content: z.string(), updatedAt: z.number() }),
     ),
     items: z.array(z.discriminatedUnion('kind', [shortcutSchema, folderSchema])),
+    dataCards: z.array(dataCardSchema).default([]),
     desktopOrder: z.array(z.string()).default([]),
     desktopPositions: z
       .record(
@@ -134,6 +136,10 @@ export const workspaceSchema = z
     )
     if (new Set(ids).size !== ids.length)
       context.addIssue({ code: 'custom', message: '网站或分组的标识重复', path: ['items'] })
+    const cardIds = workspace.dataCards.map((card) => dataCardGridId(card.id))
+    const itemIds = new Set(ids)
+    if (new Set(cardIds).size !== cardIds.length || cardIds.some((id) => itemIds.has(id)))
+      context.addIssue({ code: 'custom', message: '数据卡片的标识重复', path: ['dataCards'] })
     for (const key of ['todos', 'notes'] as const) {
       if (new Set(workspace[key].map((item) => item.id)).size !== workspace[key].length)
         context.addIssue({
@@ -143,6 +149,10 @@ export const workspaceSchema = z
         })
     }
   })
+
+export const backupWorkspaceSchema = workspaceSchema.safeExtend({
+  dataCards: z.array(publicDataCardSchema).default([]),
+})
 
 export type Workspace = z.infer<typeof workspaceSchema>
 export type Shortcut = z.infer<typeof shortcutSchema>
@@ -197,6 +207,7 @@ export function createWorkspace(): Workspace {
     gridLayouts: {},
     iconSizes: {},
     widgetSizes: { todo: '2x2', notes: '2x2' },
+    dataCards: [],
     todos: [
       { id: createId(), text: '写下今天的目标', done: false, createdAt: now },
       { id: createId(), text: '整理常用网站', done: false, createdAt: now },

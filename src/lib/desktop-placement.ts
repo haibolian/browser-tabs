@@ -1,10 +1,12 @@
 import {
   getIconSize,
+  getWidgetSize,
   gridLayoutKey,
   overlaps,
   positionsFromLayout,
   type PlacedEntry,
 } from './desktop-layout'
+import { dataCardGridId, type DataCard } from './data-card'
 import { desktopGridLayout } from './shortcut-drag'
 import type { DesktopItem, Workspace } from './workspace'
 
@@ -24,12 +26,14 @@ export type PlacementControls = {
 // 在用户指定页先找最近的完整空位，再向后翻页。已有图标与组件不参与避让。
 export function nearestSpace(
   layout: PlacedEntry[],
-  item: DesktopItem,
+  item: DesktopItem | DataCard,
   state: Workspace,
   target: InsertionTarget,
 ) {
+  const icon = 'kind' in item
+  const id = icon ? item.id : dataCardGridId(item.id)
+  const size = icon ? getIconSize(item.id, item.kind, state.iconSizes) : getWidgetSize(item.size)
   const { columns, rows, page } = target
-  const size = getIconSize(item.id, item.kind, state.iconSizes)
   const width = Math.min(size.columns, columns),
     height = Math.min(size.rows, rows)
   for (let index = page; ; index++) {
@@ -41,7 +45,7 @@ export function nearestSpace(
         const delta = (target.row - row) ** 2 + (target.column - column) ** 2
         if (delta >= distance) continue
         const candidate = {
-          id: item.id,
+          id,
           columns: width,
           rows: height,
           column,
@@ -58,10 +62,15 @@ export function nearestSpace(
 export function placeNewItem(before: Workspace, after: Workspace, target: InsertionTarget) {
   const existing = new Set(before.items.map((entry) => entry.id))
   const item = after.items.find((entry) => !existing.has(entry.id))
-  if (!item) return null
+  const previousCards = new Set(before.dataCards.map((entry) => entry.id))
+  const card = after.settings.showWidgets
+    ? after.dataCards.find((entry) => !previousCards.has(entry.id))
+    : undefined
+  const added = item ?? card
+  if (!added) return null
   const { columns, rows } = target
   const layout = desktopGridLayout(before, columns, rows)
-  const placed = nearestSpace(layout, item, after, target)
+  const placed = nearestSpace(layout, added, after, target)
   const key = gridLayoutKey(columns, rows)
   const positions = {
     ...before.gridLayouts.desktop?.[key],
